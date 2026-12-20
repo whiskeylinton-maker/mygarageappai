@@ -1,0 +1,159 @@
+<!-- DM-LAYOUT v1: full-screen, compact shop layout. UI only: CSS plus a small script that groups the existing
+     sidebar links. No screen, permission, data, billing or API behaviour changes. Remove this block to undo. -->
+<style id="dm-layout">
+/* Shell fills the whole window instead of a 1180px card with a 760px-tall work area */
+#desktopShell .d-main{max-height:none}
+body.dm-shop .stage{padding:0!important;gap:0!important;min-height:100vh;min-height:100dvh}
+@media (min-width:600px){
+  body.dm-shop{overflow:hidden}
+  #desktopShell.desktop-shell{max-width:none;width:100%;height:100vh;height:100dvh;min-height:0;border:0;border-radius:0;box-shadow:none}
+  #desktopShell .d-sidebar{gap:0;height:100%;min-height:0;overflow:hidden;padding-top:8px;padding-bottom:6px}
+  #desktopShell .d-sidebar-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;overscroll-behavior:contain}
+  #desktopShell .d-main{height:100%;min-height:0;overflow-y:auto;padding:16px 22px 22px}
+  /* Brand: same logo/name, less height */
+  #desktopShell .d-brand{padding:2px 4px 8px!important}
+  #desktopShell .d-brand img{max-height:56px;width:auto!important;max-width:100%!important}
+  #desktopShell .d-brand>div{display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 10px!important}
+  #desktopShell .d-brand>div>div:first-child{font-size:18px!important;margin:0!important}
+  #desktopShell .d-brand>div>div:last-child{font-size:13px!important;line-height:1.2}
+  #desktopShell .d-sidebar-scroll>div:not(.d-nav-item):not(.d-brand){margin:0 6px 6px!important;padding:5px 8px!important}
+  /* Menu items: tighter rows, same readable text */
+  #desktopShell .d-nav-item{padding:5px 10px;gap:9px;font-size:12.5px;line-height:17px;border-radius:7px;min-height:28px}
+  #desktopShell .d-nav-item svg{width:15px;height:15px}
+  #desktopShell .d-nav-item.active{padding-left:7px}
+  /* Footer: user, lock/switch/support, reset */
+  #desktopShell .d-sidebar-foot{padding:6px 6px 4px;margin-top:4px;gap:8px}
+  #desktopShell .d-sidebar-foot .avatar-dot{width:28px;height:28px;font-size:11px}
+  #desktopShell .d-sidebar>div:not(.d-sidebar-scroll):not(.d-sidebar-foot){padding:2px 6px 0!important;line-height:1.45}
+  /* Pages: same components, less empty space */
+  #desktopShell .d-topbar{margin-bottom:14px}
+  #desktopShell .d-toolbar{margin-bottom:12px}
+  #desktopShell .d-stat-grid{gap:10px;margin-bottom:14px}
+  #desktopShell .d-stat-card{padding:13px 14px}
+  #desktopShell .d-panel{padding:14px 16px}
+  #desktopShell .d-panel-title{margin-bottom:10px}
+  #desktopShell .d-list-row{padding:9px 14px;margin-bottom:6px}
+  #desktopShell .d-back-link{margin-bottom:10px}
+  #modalOverlay>div{padding:22px!important;max-height:calc(100vh - 32px)!important;max-height:calc(100dvh - 32px)!important}
+}
+@media (min-width:1001px){
+  #desktopShell .d-sidebar{width:218px;padding-left:8px;padding-right:8px}
+}
+/* Feature groups */
+#desktopShell .dm-nav-group{display:flex;align-items:center;gap:6px;width:100%;margin:8px 0 2px;padding:3px 10px;border:0;border-radius:6px;background:none;color:var(--text-low);font:inherit;font-size:9.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;cursor:pointer;text-align:left}
+#desktopShell .dm-nav-group:first-of-type{margin-top:2px}
+#desktopShell .dm-nav-group:hover,#desktopShell .dm-nav-group:focus-visible{color:var(--text-hi);background:var(--bg-elevated)}
+#desktopShell .dm-nav-group .dm-n{margin-left:auto;font-weight:600;letter-spacing:0;opacity:.7}
+#desktopShell .dm-nav-group .dm-caret{display:inline-block;width:8px;transition:transform .15s}
+#desktopShell .dm-nav-group[aria-expanded="false"] .dm-caret{transform:rotate(-90deg)}
+#desktopShell .d-nav-item.dm-hidden{display:none!important}
+/* Tablet icon rail and phone menu bar: keep every item reachable, no group headers */
+#desktopShell.dm-rail .dm-nav-group{display:none!important}
+#desktopShell.dm-rail .d-nav-item.dm-hidden{display:flex!important}
+#desktopShell .d-sidebar>div:not(.d-sidebar-scroll):not(.d-sidebar-foot) span,
+#desktopShell .d-sidebar>div:not(.d-sidebar-scroll):not(.d-sidebar-foot) a{white-space:nowrap}
+@media (max-width:599px){
+  #desktopShell .dm-nav-group{display:none!important}
+  #desktopShell .d-nav-item.dm-hidden{display:flex!important}
+  /* Phone: one slim menu bar pinned at the top, the page scrolls underneath it */
+  body.dm-shop{overflow:hidden}
+  #desktopShell.desktop-shell{height:100vh;height:100dvh;min-height:0;border:0;border-radius:0}
+  #desktopShell .d-sidebar{flex-shrink:0;align-items:center;padding:6px 8px;gap:8px}
+  #desktopShell .d-sidebar>div{white-space:nowrap}
+  #desktopShell .d-sidebar-foot{margin-top:0;padding:4px 8px;border-top:0}
+  #desktopShell .d-sidebar>div:not(.d-sidebar-scroll):not(.d-sidebar-foot){padding:0 4px!important}
+  #desktopShell .d-main{flex:1 1 auto;min-height:0;overflow-y:auto;padding:14px 12px 20px}
+  #desktopShell .d-topbar{flex-wrap:wrap;gap:10px;margin-bottom:12px}
+  #desktopShell .d-topbar>div{flex-wrap:wrap;max-width:100%;min-width:0}
+}
+</style>
+<script id="dm-layout-js">
+(function(){
+  var shell=document.getElementById('desktopShell'); if(!shell||!window.MutationObserver) return;
+  var GROUPS=[
+    ['daily','Daily Operations',['dashboard','dailyReport','pos','greeterCheckIn','bayStation','jobs']],
+    ['customers','Customers & Service',['customers','vehicles','fleet','estimates','quoteInbox','invoices','partsApprovalQueue','followUps']],
+    ['business','Business Management',['team','timeclock','inventory','coupons','reports','calendar','schedule']],
+    ['system','System',['driveAssist','gettingStarted','settings','ownerAnalytics']]
+  ];
+  var KEY='dm-nav-groups', busy=false, obs;
+  function get(k){try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}}
+  function put(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+  function scroller(){return shell.querySelector('.d-sidebar-scroll')}
+  function customOrder(){var s=get('sidebar-nav-order');return Array.isArray(s)&&s.length>0}
+  function syncBody(){document.body.classList.toggle('dm-shop',shell.style.display==='flex')}
+  function build(){
+    var sc=scroller(); if(!sc) return;
+    var items=[].slice.call(sc.children).filter(function(el){return el.classList.contains('d-nav-item')});
+    if(!items.length) return;
+    busy=true;
+    [].slice.call(sc.querySelectorAll('.dm-nav-group')).forEach(function(h){h.remove()});
+    var byKey={}, used={}, mine=customOrder();
+    items.forEach(function(el){byKey[el.getAttribute('data-key')]=el});
+    GROUPS.forEach(function(g,gi){
+      var list=mine
+        ? items.filter(function(el){return g[2].indexOf(el.getAttribute('data-key'))>=0})   // the shop's own saved order
+        : g[2].map(function(k){return byKey[k]}).filter(Boolean);
+      if(gi===GROUPS.length-1) items.forEach(function(el){var k=el.getAttribute('data-key'); if(!used[k]&&list.indexOf(el)<0&&!GROUPS.some(function(x){return x[2].indexOf(k)>=0})) list.push(el)});
+      if(!list.length) return;   // nothing in this group for this role
+      var h=document.createElement('button'); h.type='button'; h.className='dm-nav-group'; h.setAttribute('data-group',g[0]);
+      h.innerHTML='<span class="dm-caret" aria-hidden="true">▾</span><span>'+g[1]+'</span><span class="dm-n">'+list.length+'</span>';
+      h.addEventListener('click',function(e){e.stopPropagation();toggle(g[0])});
+      sc.appendChild(h);
+      list.forEach(function(el){el.setAttribute('data-dm-group',g[0]); used[el.getAttribute('data-key')]=1; sc.appendChild(el)});
+    });
+    busy=false;
+    apply(true);
+  }
+  function groupsIn(sc){return [].slice.call(sc.querySelectorAll('.dm-nav-group'))}
+  function setOpen(sc,id,open){
+    var h=sc.querySelector('.dm-nav-group[data-group="'+id+'"]'); if(!h) return;
+    if(h.getAttribute('aria-expanded')!==String(open)) h.setAttribute('aria-expanded',String(open));
+    [].slice.call(sc.querySelectorAll('.d-nav-item[data-dm-group="'+id+'"]')).forEach(function(el){
+      if(el.classList.contains('dm-hidden')===open) el.classList.toggle('dm-hidden',!open);
+    });
+  }
+  function hasActive(sc,id){return !!sc.querySelector('.d-nav-item.active[data-dm-group="'+id+'"]')}
+  function apply(fit){
+    var sc=scroller(); if(!sc) return;
+    busy=true;
+    var st=get(KEY);
+    groupsIn(sc).forEach(function(h){
+      var id=h.getAttribute('data-group');
+      var open=(st&&typeof st[id]==='boolean')?st[id]:true;
+      setOpen(sc,id,open||hasActive(sc,id));   // the group you are working in always stays open
+    });
+    // No saved choice yet: if everything doesn't fit this screen, fold groups from the bottom up
+    // (never the one you are working in) until the menu fits; unfold them again on a taller screen
+    if(!st&&innerWidth>=600&&!shell.classList.contains('dm-rail')){
+      var hs=groupsIn(sc).reverse();
+      for(var i=0;i<hs.length&&sc.scrollHeight>sc.clientHeight+2;i++){
+        var gid=hs[i].getAttribute('data-group'); if(!hasActive(sc,gid)) setOpen(sc,gid,false);
+      }
+    }
+    if(obs) obs.takeRecords();
+    busy=false;
+  }
+  function toggle(id){
+    var sc=scroller(); if(!sc) return;
+    var st={}; groupsIn(sc).forEach(function(h){st[h.getAttribute('data-group')]=h.getAttribute('aria-expanded')!=='false'});
+    st[id]=!st[id]; put(KEY,st); apply(false);
+  }
+  obs=new MutationObserver(function(muts){
+    if(busy) return;
+    var rebuild=false, recheck=false;
+    muts.forEach(function(m){
+      if(m.type==='attributes'&&m.target===shell){syncBody();return}
+      if(m.type==='childList'){
+        if(m.target===shell) rebuild=true;
+        else if(m.target.classList&&m.target.classList.contains('d-sidebar-scroll')&&[].some.call(m.addedNodes,function(n){return n.classList&&n.classList.contains('d-nav-item')&&!n.hasAttribute('data-dm-group')})) rebuild=true;
+      }
+      if(m.type==='attributes'&&m.attributeName==='class'&&m.target.classList&&m.target.classList.contains('d-nav-item')) recheck=true;
+    });
+    if(rebuild) build(); else if(recheck) apply(false);
+  });
+  obs.observe(shell,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style']});
+  var t; addEventListener('resize',function(){clearTimeout(t);t=setTimeout(function(){if(!get(KEY)) apply(true)},150)});
+  syncBody(); build();
+})();
+</script>

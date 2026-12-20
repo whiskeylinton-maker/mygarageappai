@@ -12,7 +12,8 @@ Environment variables only take effect on a new build.
 ## Roll back
 In Vercel → Deployments, **Promote** the previous production deployment. This is instant and doesn't rebuild.
 - Before the Command Center: `dpl_7iiDpuTrUswM2dJBPAH2RWGQGFyE`
-- Current: `dpl_HEozbGrfqd7zpK3212SarRXRXWTj`
+- Same code, without `SUPABASE_SERVICE_ROLE_KEY`: `dpl_HEozbGrfqd7zpK3212SarRXRXWTj`
+- Current (2026-12-20): `dpl_37LkCvjZkna1d2zNba75ZuJfkTYz`. This is an exact redeploy of `dpl_HEozbGrfqd7zpK3212SarRXRXWTj` (same 122 files, every build step and test passed) after `SUPABASE_SERVICE_ROLE_KEY` was added (Production only, Sensitive) so the Stripe webhook can activate paid shops.
 
 Database objects added by `20261122_owner_live_presence` can stay when rolling back the site; the rollback SQL is in `supabase/`.
 

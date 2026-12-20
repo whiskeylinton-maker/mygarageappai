@@ -1,5 +1,5 @@
 #!/bin/sh
-# Production build chain (unchanged order) + the Owner Command Center step. Any failing step aborts the build.
+# Production build chain (unchanged order) + Owner Command Center + full-screen layout (last). Any failing step aborts the build.
 set -e
 node scripts/build.mjs
 node scripts/tablet.mjs
@@ -12,3 +12,5 @@ node scripts/coupons.mjs
 node scripts/feedback.mjs
 node scripts/fetch-cc.mjs
 node scripts/command-center.mjs
+node scripts/fetch-layout.mjs
+node scripts/layout.mjs

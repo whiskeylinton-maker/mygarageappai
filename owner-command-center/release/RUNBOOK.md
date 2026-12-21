@@ -24,3 +24,9 @@ Every build step verifies the files it edits by hash and aborts on any mismatch.
 
 ## Required production environment variables
 `SUPABASE_URL`, `SUPABASE_ANON_KEY`, **`SUPABASE_SERVICE_ROLE_KEY`** (webhook → database; without it no paid shop is ever activated), `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (for `we_1UUQXlEPcevq976K13sC8RTI` → `https://www.drivemetrik.com/api/stripe-webhook`), `STRIPE_PRICE_STARTER/PRO/BUSINESS`, `STRIPE_COUPON_FIRST_MONTH_50`.
+
+## 2026-12-21 — Contact email fix (live)
+- Live: `dpl_81fne8jtmFfKc4cof7KWT9NNBWPM` (owner approved "Put email fix live"). Same files as `dpl_BPSGu19qLFVGyWj3pGNu5Dg3osSu`
+  plus `scripts/contact-email.mjs` as the last build step: 5 contact links -> drivemetrik@gmail.com, old brand text removed.
+  Verified: served page == previous live page with only those text swaps.
+- Rollback: promote `dpl_BPSGu19qLFVGyWj3pGNu5Dg3osSu` (previous live).

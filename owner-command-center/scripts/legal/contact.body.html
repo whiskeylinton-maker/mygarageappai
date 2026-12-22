@@ -1,0 +1,37 @@
+<h1>Contact DriveMetrik</h1>
+<div class="updated">Questions, a demo, a larger shop or help with your account — send us a message. We usually reply within one business day.</div>
+<form id="cf" novalidate>
+<label for="cf_name">Your name *</label><input id="cf_name" name="name" maxlength="100" autocomplete="name" required>
+<label for="cf_shop">Shop name</label><input id="cf_shop" name="shop" maxlength="120" autocomplete="organization">
+<label for="cf_email">Email *</label><input id="cf_email" name="email" type="email" maxlength="160" autocomplete="email" required>
+<label for="cf_phone">Phone</label><input id="cf_phone" name="phone" type="tel" maxlength="40" autocomplete="tel">
+<label for="cf_topic">What can we help with?</label>
+<select id="cf_topic" name="topic"><option value="sales">Pricing, demo or a larger shop</option><option value="support">Help with my account</option><option value="billing">Billing question</option><option value="other">Something else</option></select>
+<label for="cf_msg">Message *</label><textarea id="cf_msg" name="message" maxlength="4000" required></textarea>
+<div class="hp" aria-hidden="true"><label for="cf_website">Leave this empty</label><input id="cf_website" name="website" tabindex="-1" autocomplete="off"></div>
+<button id="cf_go" type="submit">Send message</button>
+<div id="cf_ok" class="msg ok" role="status"></div><div id="cf_err" class="msg err" role="alert"></div>
+</form>
+<div class="box" style="margin-top:26px">Prefer email? <b style="color:var(--hi)">drivemetrik@gmail.com</b><button class="btn2" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('drivemetrik@gmail.com').then(function(){this.textContent='Copied'}.bind(this))">Copy</button></div>
+<script>
+(function(){
+  var f=document.getElementById('cf'),go=document.getElementById('cf_go'),ok=document.getElementById('cf_ok'),er=document.getElementById('cf_err');
+  function show(el,t){ok.style.display='none';er.style.display='none';el.textContent=t;el.style.display='block';}
+  var t0=Date.now();
+  f.addEventListener('submit',function(e){
+    e.preventDefault();
+    var d={name:f.elements['name'].value.trim(),shop:f.elements['shop'].value.trim(),email:f.elements['email'].value.trim(),phone:f.elements['phone'].value.trim(),topic:f.elements['topic'].value,message:f.elements['message'].value.trim(),website:f.elements['website'].value,elapsed:Date.now()-t0,page:location.pathname+location.search};
+    if(!d.name||!d.message){show(er,'Please fill in your name and a message.');return;}
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)){show(er,'Please enter a valid email address so we can reply.');return;}
+    go.disabled=true;go.textContent='Sending...';
+    fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})
+      .then(function(r){return r.json().catch(function(){return {};}).then(function(j){return {ok:r.ok,j:j};});})
+      .then(function(x){
+        if(x.ok){f.reset();show(ok,'Thanks! Your message was sent. We will reply to '+d.email+' soon.');}
+        else show(er,(x.j&&x.j.error)||'Sorry, your message could not be sent. Please email drivemetrik@gmail.com.');
+      })
+      .catch(function(){show(er,'Sorry, your message could not be sent. Please email drivemetrik@gmail.com.');})
+      .then(function(){go.disabled=false;go.textContent='Send message';});
+  });
+})();
+</script>

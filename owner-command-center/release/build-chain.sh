@@ -1,5 +1,5 @@
 #!/bin/sh
-# Production build chain (unchanged order) + Owner Command Center + full-screen layout + checkout, then contact email (last). Any failing step aborts the build.
+# Production build chain + Owner Command Center + full-screen layout + checkout, contact email, then legal pages & contact form (last). Any failing step aborts the build.
 set -e
 node scripts/build.mjs
 node scripts/tablet.mjs
@@ -17,3 +17,4 @@ node scripts/layout.mjs
 
 node scripts/checkout.mjs
 node scripts/contact-email.mjs
+node scripts/legal-contact.mjs

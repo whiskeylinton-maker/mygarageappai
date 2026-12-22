@@ -17,4 +17,5 @@ node scripts/layout.mjs
 
 node scripts/checkout.mjs
 node scripts/contact-email.mjs
+node scripts/fetch-legal.mjs
 node scripts/legal-contact.mjs

@@ -24,7 +24,7 @@
     if(!d.name||!d.message){show(er,'Please fill in your name and a message.');return;}
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)){show(er,'Please enter a valid email address so we can reply.');return;}
     go.disabled=true;go.textContent='Sending...';
-    fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})
+    fetch('__DM_CONTACT_ENDPOINT__',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})
       .then(function(r){return r.json().catch(function(){return {};}).then(function(j){return {ok:r.ok,j:j};});})
       .then(function(x){
         if(x.ok){f.reset();show(ok,'Thanks! Your message was sent. We will reply to '+d.email+' soon.');}

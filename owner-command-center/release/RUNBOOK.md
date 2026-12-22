@@ -30,3 +30,13 @@ Every build step verifies the files it edits by hash and aborts on any mismatch.
   plus `scripts/contact-email.mjs` as the last build step: 5 contact links -> drivemetrik@gmail.com, old brand text removed.
   Verified: served page == previous live page with only those text swaps.
 - Rollback: promote `dpl_BPSGu19qLFVGyWj3pGNu5Dg3osSu` (previous live).
+
+## 2026-12-22 — Legal pages + contact form (PREVIEW ONLY, not live)
+- Preview: `dpl_E7mu5ick53Tnc9ougM2FPb8n59c5` = live `dpl_81fne8…` files + `scripts/fetch-legal.mjs` (pins commit 98a85fc) + `scripts/legal-contact.mjs` as the last build steps.
+  Adds /terms.html, /privacy.html, /refund.html (with a "Draft" banner), /contact.html; Contact/Contact Sales open /contact.html;
+  checkout agreement links the three policies; small legal footer on marketing pages. Verified: preview page == live page + only these edits.
+- Contact form posts to the Supabase Edge Function `contact` of the deployment's own database (`SUPABASE_URL` at build time).
+  Not a Vercel function: the Hobby plan allows max 12 and all 12 are used (a 13th failed the build).
+- Test DB (rtzl…): table `contact_requests` + function `contact` deployed. Production DB: NOT yet — needs owner approval:
+  1) apply `supabase/20261222_contact_requests.sql`, 2) deploy `supabase/functions/contact` (verify_jwt off), 3) production build + promote.
+- To remove the draft banner: build with env `DM_LEGAL_DRAFT_BANNER=off`.

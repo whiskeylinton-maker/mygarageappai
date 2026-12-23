@@ -46,3 +46,8 @@ Every build step verifies the files it edits by hash and aborts on any mismatch.
 - Live: `dpl_5ZhxtDkZotaAQsZMSYKYckG5j3W2` (same files as preview `dpl_E7mu…`). Verified before promote: served page == previous live page + only the intended edits; contact form posts to the production database's function.
 - Rollback: promote `dpl_81fne8jtmFfKc4cof7KWT9NNBWPM` (previous live). The table and function can stay.
 - Contact messages: Supabase (DriveMetrik project) → Table Editor → `contact_requests`.
+
+## 2026-12-23 — Removed 2 extra internal test accounts (owner approved)
+- Deleted the "THE GARAGE" test shop and the duplicate "DRIVEMETRIK OWNER" shop (Oct 15), plus their two sign-in accounts. Neither had Stripe data.
+- Kept: the single platform-owner account and its DRIVEMETRIK OWNER shop (complimentary, Owner Analytics).
+- Private backup of every deleted row: `private_backup.deleted_accounts_20261223` (not exposed to the API). Drop it once no longer needed.

@@ -40,3 +40,9 @@ Every build step verifies the files it edits by hash and aborts on any mismatch.
 - Test DB (rtzl…): table `contact_requests` + function `contact` deployed. Production DB: NOT yet — needs owner approval:
   1) apply `supabase/20261222_contact_requests.sql`, 2) deploy `supabase/functions/contact` (verify_jwt off), 3) production build + promote.
 - To remove the draft banner: build with env `DM_LEGAL_DRAFT_BANNER=off`.
+
+## 2026-12-23 — Legal pages + contact form LIVE
+- Owner approved ("Put pages live", "Finish going live"). Production DB: `contact_requests` table applied, Edge Function `contact` deployed (verify_jwt off).
+- Live: `dpl_5ZhxtDkZotaAQsZMSYKYckG5j3W2` (same files as preview `dpl_E7mu…`). Verified before promote: served page == previous live page + only the intended edits; contact form posts to the production database's function.
+- Rollback: promote `dpl_81fne8jtmFfKc4cof7KWT9NNBWPM` (previous live). The table and function can stay.
+- Contact messages: Supabase (DriveMetrik project) → Table Editor → `contact_requests`.

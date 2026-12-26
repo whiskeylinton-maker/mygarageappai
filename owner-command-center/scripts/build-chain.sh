@@ -21,3 +21,5 @@ node scripts/fetch-legal.mjs
 node scripts/legal-contact.mjs
 node scripts/fetch-wa.mjs
 node scripts/web-analytics.mjs
+node scripts/fetch-conversion.mjs
+node scripts/conversion.mjs

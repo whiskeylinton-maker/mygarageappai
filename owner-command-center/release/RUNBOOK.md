@@ -68,3 +68,12 @@ Every build step verifies the files it edits by hash and aborts on any mismatch.
 - Verified on a full local restore of production (39/39 tables identical), before and after, plus full rollback. Applied to drivemetrik-test as `web_analytics_additive` (the first version was moved to schema `web_analytics_v1`).
 - Backup: 39 tables copied to `private_backup.b20261226_*` in production (not reachable from the website), plus an export kept by the owner. The export is private: never commit it.
 - Cleaning up records older than 25 months is a separate future change (due before January 2029).
+
+## 2026-12-26 — Release candidate: traffic + sign-up fixes (PREVIEW ONLY, production NOT changed)
+- Preview: `dpl_9tniZ5ZToR4hby3zoquQrNoESLyg` = live `dpl_5ZhxtDkZotaAQsZMSYKYckG5j3W2` files + `scripts/fetch-wa.mjs` (pins f618414) + `scripts/fetch-conversion.mjs` (pins 2a01111). Supersedes the earlier traffic preview.
+- Sign-up fixes: Subscribe Now opens sign-up with the plan selected; plan and shop details are kept when the confirmation email is opened on another device; Schedule Demo opens the contact form.
+- Tests: customer journey 74/74 (live code: 69 pass, 5 fail, all fixed here). Run locally with the real server code and database rules; the login service and Stripe were stand-ins. Hosted preview: 7/7 browser checks and correct rows in the test database.
+- Email: Supabase's built-in sender (measured on drivemetrik-test) allows 2 emails an hour for the whole site; further sign-ups get HTTP 429 and no account. Production's sender setting must be checked in the dashboard. Fix: custom SMTP, then raise the email rate limit.
+- Go live (owner approval needed for each): 1) apply `supabase/20261226_web_analytics.sql`, 2) production build of the same files, 3) check log for `web-analytics ok` and `conversion ok`, 4) promote.
+- Rollback: promote `dpl_5ZhxtDkZotaAQsZMSYKYckG5j3W2`. The new tables can stay.
+- Recovery: the export restores all 39 tables, but not passwords or sign-in accounts. After a total loss, recreate the owner sign-in with the same user ID (the owner lock depends on it) and have users reset passwords.

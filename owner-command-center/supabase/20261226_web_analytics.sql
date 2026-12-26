@@ -1,20 +1,21 @@
 -- DriveMetrik website traffic analytics (first-party, owner-only).
--- ADDITIVE ONLY: five new tables, five new functions, one nightly cleanup job. Nothing existing is altered or dropped.
+-- ADDITIVE ONLY: five new tables and three new functions. Nothing that exists today is altered, dropped, updated or deleted.
+-- No statement in this file removes data, and none changes any existing table, function, policy or permission in this file.
 --
 -- Writing:  only the site's own server (service_role) through web_track(). Browsers have no access to these tables.
 -- Reading:  only owner_web_analytics() / owner_web_live(), which raise 42501 unless public.is_platform_owner()
 --           (the pinned owner user id AND an active platform_owner role).
 -- Privacy:  random visitor ids, no IP addresses, no names or emails, referrer host only (never the full address).
---           The rate limiter keys on a daily-rotating one-way hash that is deleted within a day.
--- "Started checkout" and "paying customer" are read from the existing plan_consents and stripe_events records,
--- so a browser can never claim them and no billing code is touched.
+--           The rate limiter keys on a keyed one-way hash that changes every day.
+-- "Started checkout" and "paying customer" are only READ from the existing plan_consents and stripe_events records.
+-- Cleaning out records older than 25 months is not part of this file. Nothing is due before January 2029; it will be a separate, separately approved change.
 
 create table public.web_visitors (
   visitor_id      uuid primary key,
   first_seen_at   timestamptz not null default now(),
   last_seen_at    timestamptz not null default now(),
   persistent      boolean not null default true,       -- false = privacy mode: nothing stored in the browser, id lasts one page load
-  user_id         uuid references auth.users(id) on delete set null,
+  user_id         uuid,                                 -- the account this browser signed in to (kept as a plain value: no link to any existing table)
   linked_at       timestamptz,
   existing_member boolean not null default false,      -- already had an account before this browser's first tracked visit
   is_owner        boolean not null default false       -- the platform owner's browser: excluded everywhere
@@ -23,7 +24,7 @@ create index web_visitors_user_idx on public.web_visitors (user_id) where user_i
 
 create table public.web_sessions (
   session_id     uuid primary key,
-  visitor_id     uuid not null references public.web_visitors(visitor_id) on delete cascade,
+  visitor_id     uuid not null references public.web_visitors(visitor_id),
   started_at     timestamptz not null default now(),
   last_seen_at   timestamptz not null default now(),
   ended_at       timestamptz,
@@ -51,8 +52,8 @@ create index web_sessions_visitor_idx on public.web_sessions (visitor_id, starte
 
 create table public.web_pageviews (
   id         bigint generated always as identity primary key,
-  session_id uuid not null references public.web_sessions(session_id) on delete cascade,
-  visitor_id uuid not null references public.web_visitors(visitor_id) on delete cascade,
+  session_id uuid not null references public.web_sessions(session_id),
+  visitor_id uuid not null references public.web_visitors(visitor_id),
   page       text not null,
   viewed_at  timestamptz not null default now()
 );
@@ -62,9 +63,9 @@ create index web_pageviews_visitor_idx on public.web_pageviews (visitor_id);
 
 -- one row per session and step, so repeats inside a session never count twice
 create table public.web_stages (
-  session_id uuid not null references public.web_sessions(session_id) on delete cascade,
+  session_id uuid not null references public.web_sessions(session_id),
   stage      text not null check (stage in ('pricing', 'signup_click', 'reg_start', 'reg_error', 'reg_complete')),
-  visitor_id uuid not null references public.web_visitors(visitor_id) on delete cascade,
+  visitor_id uuid not null references public.web_visitors(visitor_id),
   at         timestamptz not null default now(),
   primary key (session_id, stage)
 );
@@ -333,24 +334,9 @@ begin
         'alreadyRegistered', (select count(*) from f where already))));
 end $$;
 
-create or replace function public.web_analytics_prune()
-returns void
-language sql
-security definer
-set search_path to ''
-as $$
-  delete from public.web_rate where key <> 'bots' and win < now() - interval '1 day';
-  delete from public.web_rate where win < now() - interval '25 months';
-  delete from public.web_sessions where started_at < now() - interval '25 months';
-  delete from public.web_visitors v where v.last_seen_at < now() - interval '25 months';
-$$;
-
 revoke all on function public.web_track(jsonb) from public, anon, authenticated;
-revoke all on function public.web_analytics_prune() from public, anon, authenticated;
 revoke all on function public.owner_web_live() from public, anon;
 revoke all on function public.owner_web_analytics(date, date, text) from public, anon;
 grant execute on function public.web_track(jsonb) to service_role;
 grant execute on function public.owner_web_live() to authenticated;
 grant execute on function public.owner_web_analytics(date, date, text) to authenticated;
-
-select cron.schedule('web-analytics-prune', '41 3 * * *', 'select public.web_analytics_prune()');

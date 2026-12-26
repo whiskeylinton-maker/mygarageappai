@@ -62,3 +62,9 @@ Every build step verifies the files it edits by hash and aborts on any mismatch.
   To remove everything, including collected data: `supabase/rollback_20261226_web_analytics.sql`.
 - Tests: `testing/web-analytics/` (22 database checks, 21 browser checks) and `scripts/wa-tests.mjs` (8 groups, run on every build).
 - Known limits: registration submit and the signed-in owner screen were tested locally against the live page, not on the preview (no test login exists there).
+
+## 2026-12-26 — Website traffic migration made purely additive (production still NOT changed)
+- Production migration was declined at the confirmation. The file was rewritten: no DELETE/DROP/TRUNCATE, no scheduled job, no "on delete" rules, no link to any existing table.
+- Verified on a full local restore of production (39/39 tables identical), before and after, plus full rollback. Applied to drivemetrik-test as `web_analytics_additive` (the first version was moved to schema `web_analytics_v1`).
+- Backup: 39 tables copied to `private_backup.b20261226_*` in production (not reachable from the website), plus an export kept by the owner. The export is private: never commit it.
+- Cleaning up records older than 25 months is a separate future change (due before January 2029).

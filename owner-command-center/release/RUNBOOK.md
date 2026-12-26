@@ -51,3 +51,14 @@ Every build step verifies the files it edits by hash and aborts on any mismatch.
 - Deleted the "THE GARAGE" test shop and the duplicate "DRIVEMETRIK OWNER" shop (Oct 15), plus their two sign-in accounts. Neither had Stripe data.
 - Kept: the single platform-owner account and its DRIVEMETRIK OWNER shop (complimentary, Owner Analytics).
 - Private backup of every deleted row: `private_backup.deleted_accounts_20261223` (not exposed to the API). Drop it once no longer needed.
+
+## 2026-12-26 — Website traffic analytics (PREVIEW ONLY, not live)
+- Preview: `dpl_CQc3jHji9SEMSXcc1Xo4XVBtHmri` = live `dpl_5ZhxtDkZotaAQsZMSYKYckG5j3W2` files + `scripts/fetch-wa.mjs` (pins commit 0e0ba85) + the last two lines of `scripts/build-chain.sh`.
+  Adds the visitor counter to the public pages, a Website Traffic section in Owner Analytics, and a "Website statistics" paragraph (with opt-out) in the privacy policy.
+  No new Vercel function: `api/watchtower.js?view=pulse` (collector) and `?view=owner&part=traffic` (owner report). Stripe, checkout, signup and shop code are unchanged.
+- Test database (rtzl…): migration `web_analytics` applied. Production database: NOT yet, needs owner approval.
+- Go live: 1) apply `supabase/20261226_web_analytics.sql` to production, 2) redeploy the preview's files with target production, 3) check the build log, 4) promote.
+- Rollback: promote `dpl_5ZhxtDkZotaAQsZMSYKYckG5j3W2` (instant; tables can stay). To stop collecting without a deploy: `revoke execute on function public.web_track(jsonb) from service_role;`.
+  To remove everything, including collected data: `supabase/rollback_20261226_web_analytics.sql`.
+- Tests: `testing/web-analytics/` (22 database checks, 21 browser checks) and `scripts/wa-tests.mjs` (8 groups, run on every build).
+- Known limits: registration submit and the signed-in owner screen were tested locally against the live page, not on the preview (no test login exists there).

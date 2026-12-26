@@ -1,0 +1,119 @@
+<!-- DM-WEB-TRAFFIC v1: Website Traffic section inside the existing Owner Analytics screen. The server decides who may see it. -->
+<style id="dm-wt-css">
+.dmwt-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:0 14px;align-items:start}
+.dmwt-two>*{min-width:0}
+.dmwt-box{background:var(--bg-panel);border:1px solid var(--border-subtle);border-radius:12px;padding:14px;margin-bottom:18px;position:relative}
+.dmwt-t{font-weight:700;font-size:13px;color:var(--text-hi);margin:0 0 8px}
+.dmwt-n{font-size:12px;color:var(--text-mid);line-height:1.6;margin:0 0 10px}
+.dmwt-key{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-mid);margin-right:14px}
+.dmwt-key i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.dmwt-bar{height:8px;border-radius:0 4px 4px 0;background:#3987e5;min-width:2px}
+.dmwt-num{text-align:right!important;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dmwt-tip{position:absolute;pointer-events:none;background:var(--bg-elevated);border:1px solid var(--border-mid);border-radius:8px;padding:7px 10px;font-size:12px;line-height:1.5;color:var(--text-hi);white-space:nowrap;z-index:5;display:none}
+.dmwt-on{border-color:var(--blue-bright,#3987e5)!important;color:var(--text-hi)!important}
+.dmwt-box svg{display:block;width:100%;height:auto}.dmwt-box svg rect.hit{fill:transparent}.dmwt-box svg g.col:hover rect.hit{fill:rgba(255,255,255,.05)}
+.dmwt .dmo-tbl td{color:var(--text-hi)}.dmwt .dmo-grid{margin-bottom:12px}
+.dmwt-fn td{vertical-align:middle!important}
+@media (max-width:640px){.dmwt-fn th{white-space:normal!important}}
+</style>
+<script id="dm-wt-js">
+(function(){
+  var esc=function(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); };
+  var n=function(v){ return (Number(v)||0).toLocaleString('en-US'); }, pct=function(a,b){ return b?(a/b>=.0995||a===0?Math.round(a/b*100):Math.round(a/b*1000)/10)+'%':'—'; };
+  var dur=function(s){ s=Number(s)||0; return s<60?s+'s':Math.floor(s/60)+'m '+(s%60)+'s'; };
+  var PAGES={home:'Home',features:'Features',pricing:'Pricing',forShops:'For Shops',forDrivers:'For Drivers',about:'About',roi:'ROI calculator',knowledgeBase:'Help articles',trial:'Sign-up form',login:'Login','customer-app':'Customer app',contact:'Contact',terms:'Terms',privacy:'Privacy',refund:'Refund policy',other:'Other'};
+  var STEPS={visited:'Visited website',pricing:'Viewed pricing',signup_click:'Clicked sign up',reg_start:'Started registration',reg_complete:'Completed registration',checkout:'Started checkout',paying:'Became a paying customer'};
+  var R=null, L=null, lAt=0, lErr=null, err=null, busy=false, seq=0, timer=null, F={preset:'30',from:'',to:'',grain:'day'};
+  var cc; try{ cc=new Intl.DisplayNames(['en'],{type:'region'}); }catch(e){}
+  function today(){ return new Date().toLocaleDateString('en-CA',{timeZone:'America/Chicago'}); }
+  function back(d){ var t=new Date(today()+'T12:00:00Z'); t.setUTCDate(t.getUTCDate()-d); return t.toISOString().slice(0,10); }
+  function range(){ if(F.preset==='custom') return [F.from,F.to]; return [back(Number(F.preset)-1),today()]; }
+  function onScreen(){ try{ return typeof dNav!=='undefined'&&dNav.screen==='ownerAnalytics'; }catch(e){ return false; } }
+  function when(iso){ var s=Math.max(0,Math.round((new Date((L&&L.serverNow)||Date.now())-new Date(iso))/1000)); return s<60?'just now':Math.round(s/60)+' min'; }
+  function place(x){ var c=x.country; if(!c&&!x.city) return 'Unknown'; var a=[]; if(x.city) a.push(x.city); if(x.region) a.push(x.region); if(c&&(c!=='US'||!a.length)){ var nm=c; try{ nm=cc.of(c); }catch(e){} a.push(nm); } return a.join(', '); }
+  function card(k,v,s){ return '<div class="dmo-card"><div class="k">'+k+'</div><div class="v">'+v+'</div>'+(s?'<div class="s">'+s+'</div>':'')+'</div>'; }
+  function table(heads,rows,empty){ return '<div class="dmo-wrap"><table class="dmo-tbl"><tr>'+heads.map(function(h,i){return '<th'+(h[1]?' class="dmwt-num"':'')+'>'+h[0]+'</th>';}).join('')+'</tr>'+(rows.length?rows.map(function(r){ return '<tr>'+r.map(function(c,i){ return '<td'+(heads[i][1]?' class="dmwt-num"':'')+'>'+c+'</td>'; }).join('')+'</tr>'; }).join(''):'<tr><td colspan="'+heads.length+'" style="color:var(--text-low)">'+empty+'</td></tr>')+'</table></div>'; }
+  function liveHtml(){
+    var stale=!L||lErr||Date.now()-lAt>90000;
+    if(L&&L.available===false) return '<div class="dmo-warn">'+esc(L.reason)+'</div>';
+    if(stale) return '<div class="dmo-grid">'+card('On the website now','—',lErr?'Live count unavailable, retrying':'Loading…')+'</div>';
+    var h='<div class="dmo-grid">'+card('Online now',n(L.anonymous+L.members),'you are not counted')+card('Visitors, not signed in',n(L.anonymous),'on the public website')+card('Members, signed in',n(L.members),'using DriveMetrik')+'</div>';
+    if(L.visitors.length) h+=table([['On page'],['From'],['Location'],['Device'],['Here for']],L.visitors.map(function(v){ return [esc(PAGES[v.page]||v.page),esc(v.source),esc(place(v)),esc(v.device),when(v.startedAt)+(v.firstVisit?' · first visit':' · returning')]; }),'');
+    return h+'<div class="dmwt-n">Updates every 20 seconds. A visitor drops off when they close or leave the page, or after '+L.expireSeconds+' seconds without a signal.</div>';
+  }
+  function label(d,long){ var x=new Date(d+'T12:00:00Z'), g=R.grain, o={timeZone:'UTC'}; if(g==='year') return d.slice(0,4); if(g==='month'){ o.month='short'; o.year=long?'numeric':'2-digit'; } else { o.month='short'; o.day='numeric'; } return (long&&g==='week'?'Week of ':'')+x.toLocaleDateString('en-US',o); }
+  function chart(){
+    var s=R.series||[], W=Math.max(320,Math.min(1100,(window.innerWidth||1000)-(window.innerWidth>900?330:70))), H=W<500?190:220, l=34, b=24, t=10, pw=W-l-6, ph=H-b-t;
+    var max=Math.max.apply(null,[1].concat(s.map(function(d){return d.firstTime+d.returning;}))), mag=Math.pow(10,Math.floor(Math.log10(max))), step=[1,2,5,10].map(function(k){return k*mag;}).find(function(k){return max/k<=4;})||mag*10; if(max<=4) step=1; var top=Math.ceil(max/step)*step;
+    var y=function(v){ return t+ph-v/top*ph; }, slot=pw/s.length, bw=Math.max(1,Math.min(26,slot-(slot>6?3:1))), every=Math.ceil(s.length/(W<500?5:9)), g='';
+    for(var v=0;v<=top;v+=step) g+='<line x1="'+l+'" x2="'+W+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="var(--border-subtle)"/><text x="'+(l-6)+'" y="'+(y(v)+4)+'" text-anchor="end" font-size="11" fill="var(--text-mid)">'+n(v)+'</text>';
+    function bar(x,y1,h,c,round){ if(h<=0) return ''; var r=round?Math.min(4,bw/2,h):0; return '<path fill="'+c+'" d="M'+x+' '+(y1+h)+'V'+(y1+r)+'q0 '+(-r)+' '+r+' '+(-r)+'H'+(x+bw-r)+'q'+r+' 0 '+r+' '+r+'V'+(y1+h)+'Z"/>'; }
+    s.forEach(function(d,i){ var x=l+i*slot+(slot-bw)/2, a=ph*d.firstTime/top, r=ph*d.returning/top, gap=a&&r?Math.min(2,r-1):0;
+      g+='<g class="col" tabindex="0" onmousemove="dmWT.tip(event,'+i+')" onmouseleave="dmWT.tip()" onclick="dmWT.tip(event,'+i+')" onfocus="dmWT.tip(event,'+i+')" onblur="dmWT.tip()"><rect class="hit" x="'+(l+i*slot)+'" y="'+t+'" width="'+slot+'" height="'+ph+'"/>'+bar(x,t+ph-a,a,'#3987e5',!r)+bar(x,t+ph-a-r,r-gap,'#d95926',true)+'</g>';
+      if(i%every===0) g+='<text x="'+(l+i*slot+slot/2)+'" y="'+(H-7)+'" text-anchor="middle" font-size="11" fill="var(--text-mid)">'+label(d.d)+'</text>'; });
+    return '<div class="dmwt-box" id="dmwt_chart"><div class="dmwt-t">Unique visitors by '+R.grain+'</div><div style="margin-bottom:6px"><span class="dmwt-key"><i style="background:#3987e5"></i>First-time</span><span class="dmwt-key"><i style="background:#d95926"></i>Returning</span></div><svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Unique visitors by '+R.grain+'">'+g+'</svg><div class="dmwt-tip" id="dmwt_tip"></div><details style="margin-top:8px"><summary style="font-size:12px;color:var(--text-mid);cursor:pointer">Show as a table</summary>'
+      +table([['Date'],['First-time',1],['Returning',1],['Page views',1]],s.slice().reverse().map(function(d){return [label(d.d,true),n(d.firstTime),n(d.returning),n(d.pageviews)];}),'')+'</details></div>';
+  }
+  function finding(f){      // plain-English answer to "why is my traffic not converting?"
+    var total=f[0].did, paid=f[6].did, by={}; f.forEach(function(x){by[x.stage]=x;});
+    if(!total) return 'No visitors in these dates yet, so the first job is getting people to the site.';
+    var i=0, worst=0; f.slice(0,6).forEach(function(x,k){ if(x.left>worst){ worst=x.left; i=k; } });
+    var why=['left without looking at pricing or clicking sign up. The home page is where you lose them.','looked at pricing and stopped there. Price, plan details or trust is the likely sticking point.','opened the sign-up form but never typed anything. The form may look like too much work, or they expected something else.','started the sign-up form and did not finish it.'+(R.signupErrors?' '+n(R.signupErrors)+' of them hit an error creating the account.':''),'created an account but never went to checkout. Some may not have confirmed their email.','reached checkout but have not paid yet. This includes people still in the Starter free trial.'][i];
+    var s=worst?'<b>Biggest loss: '+n(worst)+' of '+n(total)+' visitors ('+pct(worst,total)+')</b> '+why:'<b>Everyone who visited became a paying customer.</b>';
+    if(total<100) s+=' <span style="color:var(--text-mid)">With only '+n(total)+' visitor'+(total===1?'':'s')+', treat this as an early hint. Around 100 visitors makes it dependable.</span>';
+    return s;
+  }
+  function funnel(){
+    var f=R.funnel, total=f[0].did;
+    return '<div class="dmo-h">From visitor to paying customer</div><div class="dmo-warn" style="background:var(--bg-elevated);border-color:var(--border-mid);color:var(--text-hi);line-height:1.6">'+finding(f)+'</div><div class="dmwt-fn">'
+      +table([['Step'],['People',1],['Stopped here',1],['Went further',1],['Of all visitors',1]],f.map(function(x,i){ var next=f[i+1];
+        return ['<div style="min-width:118px">'+(i+1)+'. '+STEPS[x.stage]+'<div class="dmwt-bar" style="width:'+(total?Math.max(1,x.did/total*100):1)+'%;margin-top:5px'+(x.did?'':';opacity:.25')+'"></div></div>',n(x.did),next?n(x.left):'—',next?pct(next.reached,x.reached):'—',pct(x.did,total)]; }),'')
+      +'</div><div class="dmwt-n">Each person counts once per step, however many pages they open. “Went further” is the share of people who got to this step or beyond and then took a later one, so someone who signs up without opening pricing is not counted as lost. Later steps count even if they happen after the end date. Checkout and payment come from your billing records, not the browser.</div>';
+  }
+  function report(){
+    if(err&&!R) return '<div class="dmo-warn">Could not load website traffic: '+esc(err)+' <button class="btn btn-secondary btn-sm" onclick="dmWT.load()">Try again</button></div>';
+    if(!R) return '<div style="padding:16px;color:var(--text-low)">Loading website traffic…</div>';
+    if(!R.available) return '<div class="dmo-warn">'+esc(R.reason)+'</div>';
+    var s=R.summary, p=R.previous, P=R.periods, x=R.excluded, h='';
+    var chg=function(a,b){ if(!R.trackingSince||new Date(R.trackingSince)>new Date(new Date(R.from)-86400000)||!b) return ''; var d=Math.round((a-b)/b*100); return (d>0?'up ':d<0?'down ':'')+(d?Math.abs(d)+'%':'same')+' vs the period before'; };
+    if(err) h+='<div class="dmo-warn">Showing the last loaded numbers. Refresh failed: '+esc(err)+'</div>';
+    h+='<div class="dmo-grid">'+card('Today',n(P.day.visitors),n(P.day.pageviews)+' page views')+card('This week',n(P.week.visitors),n(P.week.pageviews)+' page views')+card('This month',n(P.month.visitors),n(P.month.pageviews)+' page views')+card('This year',n(P.year.visitors),n(P.year.pageviews)+' page views')+'</div>';
+    h+='<div class="dmo-h">'+label2(R.from)+' to '+label2(R.to)+'</div><div class="dmo-grid">'+card('Unique visitors',n(s.visitors),chg(s.visitors,p.visitors)||'people, counted once')+card('Page views',n(s.pageviews),chg(s.pageviews,p.pageviews)||'every page opened')+card('Visits',n(s.sessions),'new visit after 30 min away')+card('Average visit',dur(s.avgSeconds),'time on screen')+card('First-time',n(s.firstTime),pct(s.firstTime,s.visitors)+' of visitors')+card('Returning',n(s.returning),pct(s.returning,s.visitors)+' of visitors')+card('Interacted',pct(s.engaged,s.visitors),n(s.engaged)+' scrolled, tapped or typed')+'</div>'+chart()+funnel();
+    h+='<div class="dmo-h">Where they come from</div>'+table([['Source'],['Visitors',1],['Pricing',1],['Clicked sign up',1],['Registered',1],['Paying',1]],R.sources.map(function(r){return ['<b>'+esc(r.source)+'</b>',n(r.visitors),n(r.pricing),n(r.signup),n(r.registered),n(r.paying)];}),'No visitors in these dates.')
+      +'<div class="dmwt-n">“Direct” means they typed the address, scanned a QR code, or opened a link in an app that hides where it came from. Tag your links to see exactly which post worked: <span class="dmcc-mono">drivemetrik.com/?utm_source=facebook&amp;utm_campaign=your-post</span></div>';
+    h+='<div class="dmwt-t">Campaigns</div>'+table([['Campaign'],['Source / medium'],['Visitors',1],['Clicked sign up',1],['Registered',1],['Paying',1]],R.campaigns.map(function(r){return ['<b>'+esc(r.campaign||'(no name)')+'</b>'+(r.content?'<div class="dmcc-mono">'+esc(r.content)+'</div>':''),esc([r.source,r.medium].filter(Boolean).join(' / ')||'—'),n(r.visitors),n(r.signup),n(r.registered),n(r.paying)];}),'No tagged links used in these dates.');
+    h+='<div class="dmwt-two"><div><div class="dmo-h">Most viewed pages</div>'+table([['Page'],['Views',1],['Visitors',1]],R.pages.map(function(r){return [esc(PAGES[r.page]||r.page),n(r.views),n(r.visitors)];}),'No page views in these dates.')+'</div><div><div class="dmo-h">Locations</div>'+table([['City, state'],['Visitors',1]],R.locations.map(function(r){return [esc(place(r)),n(r.visitors)];}),'No visitors in these dates.')
+      +'</div><div><div class="dmo-h">Devices</div>'+table([['Device'],['Visitors',1],['Share',1]],R.devices.map(function(r){return [esc(r.device.charAt(0).toUpperCase()+r.device.slice(1)),n(r.visitors),pct(r.visitors,s.visitors)];}),'No visitors in these dates.')+'</div></div>';
+    h+='<div class="dmwt-n"><b style="color:var(--text-hi)">Left out of these numbers:</b> '+n(x.ownerOrInternal)+' of your own or test browsers, '+n(x.botHits)+' bot hits, '+n(x.existingMembers)+' existing members who came to log in'+(x.alreadyRegistered?', and '+n(x.alreadyRegistered)+' visitors who registered before these dates (left out of the steps and sources only)':'')+'. '
+      +(s.privacyMode?n(s.privacyMode)+' visitors use a privacy setting, so they are counted as new on each page load. ':'')+'Accounts created in these dates, however they arrived: '+n(R.accountsCreated)+'. Locations are approximate. Days use Central Time.'+(R.trackingSince?' Tracking since '+new Date(R.trackingSince).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})+'.':' No visits recorded yet.')+'</div>';
+    return h;
+  }
+  function label2(d){ return new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'}); }
+  function bar(){
+    var b=function(v,t){ return '<button class="btn btn-secondary btn-sm'+(F.preset===v?' dmwt-on':'')+'" aria-pressed="'+(F.preset===v)+'" onclick="dmWT.preset(\''+v+'\')">'+t+'</button>'; }, r=range();
+    return '<div class="dmo-bar">'+b('1','Today')+b('7','7 days')+b('30','30 days')+b('90','90 days')+b('365','12 months')+'</div><div class="dmo-bar"><input type="date" id="dmwt_from" aria-label="From" value="'+esc(r[0])+'"><span style="font-size:12px;color:var(--text-mid)">to</span><input type="date" id="dmwt_to" aria-label="To" value="'+esc(r[1])+'"><button class="btn btn-secondary btn-sm" onclick="dmWT.custom()">Apply</button><select aria-label="Chart by" onchange="dmWT.grain(this.value)">'+['day','week','month','year'].map(function(g){return '<option value="'+g+'"'+(F.grain===g?' selected':'')+'>By '+g+'</option>';}).join('')+'</select></div>';
+  }
+  function set(id,h){ var e=document.getElementById(id); if(e) e.innerHTML=h; }
+  async function load(){
+    var my=++seq, r=range(); busy=true; err=null;
+    try{ var x=await dmApi('GET','/api/watchtower?view=owner&part=traffic&from='+encodeURIComponent(r[0])+'&to='+encodeURIComponent(r[1])+'&grain='+F.grain); if(my!==seq) return; if(x.ok&&x.data) R=x.data; else err=(x.data&&x.data.error)||('HTTP '+x.status); }catch(e){ if(my!==seq) return; err='network error'; }
+    busy=false; set('dmwt_report',report());
+  }
+  async function poll(){
+    if(!onScreen()){ clearInterval(timer); timer=null; return; }
+    if(document.visibilityState==='hidden') return;
+    try{ var x=await dmApi('GET','/api/watchtower?view=owner&part=traffic&live=1'); if(x.ok&&x.data){ L=x.data; lAt=Date.now(); lErr=null; } else lErr='HTTP '+x.status; }catch(e){ lErr='network'; }
+    set('dmwt_live',liveHtml());
+  }
+  window.dmWT={
+    render:function(){ if(!timer){ timer=setInterval(poll,20000); setTimeout(poll,0); setTimeout(load,0); }
+      return '<section class="dmwt" id="dmwt"><div class="dmo-h" style="font-size:17px">Website Traffic</div><div class="dmwt-n">People visiting DriveMetrik.com, including those who never sign up.</div><div id="dmwt_live">'+liveHtml()+'</div><div id="dmwt_bar">'+bar()+'</div><div id="dmwt_report">'+report()+'</div></section>'; },
+    load:load,
+    preset:function(v){ F.preset=v; F.grain=v==='365'?'month':v==='90'?'week':'day'; set('dmwt_bar',bar()); load(); },
+    custom:function(){ var a=(document.getElementById('dmwt_from')||{}).value, b=(document.getElementById('dmwt_to')||{}).value; if(!a||!b) return; if(a>b){ var c=a;a=b;b=c; } F.preset='custom'; F.from=a; F.to=b; var d=(new Date(b)-new Date(a))/86400000; F.grain=d>200?'month':d>62?'week':'day'; set('dmwt_bar',bar()); load(); },
+    grain:function(g){ F.grain=g; load(); },
+    tip:function(e,i){ var t=document.getElementById('dmwt_tip'), box=document.getElementById('dmwt_chart'); if(!t||!box) return; if(!e){ t.style.display='none'; return; } var d=R.series[i]; t.innerHTML='<b>'+label(d.d,true)+'</b><br>'+n(d.firstTime)+' first-time<br>'+n(d.returning)+' returning<br>'+n(d.pageviews)+' page views'; t.style.display='block';
+      var r=box.getBoundingClientRect(), c=e.currentTarget.getBoundingClientRect(); t.style.left=Math.max(4,Math.min(r.width-t.offsetWidth-4,c.left+c.width/2-r.left-t.offsetWidth/2))+'px'; t.style.top='44px'; }
+  };
+})();
+</script>

@@ -1,0 +1,78 @@
+<script id="dm-pulse-js">
+/* First-party website statistics for signed-out visitors. Sends: a random id, the page name, how the visitor arrived (site name and
+   campaign tags) and the device type. Never sends names, emails, form contents, keystrokes or full addresses.
+   Off for signed-in users, the owner, automated browsers and anyone who opted out. Visitors who send Do Not Track or Global Privacy
+   Control, or whose clock is set to Europe, are counted without storing anything in their browser. */
+(function(){
+  try{
+    if(window.__dmPulse) return; window.__dmPulse=true;
+    var URL_='/api/watchtower?view=pulse', BEAT=30000, IDLE=1800000, LS=null;
+    try{ LS=window.localStorage; }catch(e){}
+    var get=function(k){ try{ return LS.getItem(k); }catch(e){ return null; } }, put=function(k,v){ try{ LS.setItem(k,v); }catch(e){} };
+    window.dmStatsOptOut=function(){ put('dm-stats-off','1'); try{ LS.removeItem('dm-v'); LS.removeItem('dm-s'); }catch(e){} off=true; return get('dm-stats-off')==='1'; };
+    var off=!!get('dm-stats-off');
+    if(off) return;
+    var tz=''; try{ tz=Intl.DateTimeFormat().resolvedOptions().timeZone||''; }catch(e){}
+    var quiet=!LS||navigator.globalPrivacyControl===true||navigator.doNotTrack==='1'||window.doNotTrack==='1'||/^(Europe\/|Atlantic\/(Reykjavik|Canary|Madeira|Azores|Faroe))/.test(tz);
+    function uuid(){ if(window.crypto&&crypto.randomUUID) return crypto.randomUUID(); var b=crypto.getRandomValues(new Uint8Array(16)); b[6]=(b[6]&15)|64; b[8]=(b[8]&63)|128; var h=[].map.call(b,function(x){return (x+256).toString(16).slice(1);}).join(''); return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20); }
+    var mem={v:null,s:null}, engaged=false, last=null, lastSend=0, lastInput=Date.now(), hidden=false, wait=0, started=false, linked=false, regStarted=false;
+    function visitor(){ if(quiet) return mem.v||(mem.v=uuid()); var v=get('dm-v'); if(!v||!/^[0-9a-f-]{36}$/.test(v)){ v=mem.v||uuid(); put('dm-v',v); } mem.v=v; return v; }
+    // how they arrived: read once, straight away, before the page can tidy its address
+    var q={}; try{ q=Object.fromEntries(new URLSearchParams(location.search)); }catch(e){}
+    var ref=''; try{ ref=document.referrer?new URL(document.referrer).hostname:''; }catch(e){}
+    var arrive={referrer:ref,utm_source:q.utm_source,utm_medium:q.utm_medium,utm_campaign:q.utm_campaign,utm_term:q.utm_term,utm_content:q.utm_content,
+      click:q.fbclid?'facebook':q.igshid||q.igsh?'instagram':q.ttclid?'tiktok':(q.gclid||q.gbraid||q.wbraid)?'google':q.msclkid?'bing':undefined};
+    var campaign=!!(q.utm_source||q.utm_campaign||arrive.click);
+    function session(renew){
+      var now=Date.now(), s=null;
+      if(quiet) s=mem.s; else { try{ s=JSON.parse(get('dm-s')||'null'); }catch(e){} }
+      if(renew||!s||!s.id||now-s.t>IDLE||(!started&&campaign&&s.c!==location.search)) s={id:uuid(),c:campaign?location.search:''};
+      s.t=now; mem.s=s; if(!quiet) put('dm-s',JSON.stringify(s)); started=true; return s.id;
+    }
+    function token(){ try{ var s=JSON.parse(get('dm-session')||'null'); return s&&s.access_token||null; }catch(e){ return null; } }
+    function who(t){ var sub=''; try{ sub=JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub; }catch(e){} return get('dm-v')+':'+sub; }   // which visitor id is already joined to which login
+    function page(){       // null = not a public page view (signed in, or still loading)
+      if(token()) return null;
+      var m=/^\/(contact|terms|privacy|refund)(\.html)?$/.exec(location.pathname); if(m) return m[1];
+      try{ var l=document.getElementById('landingShell');
+        if(l&&l.style.display!=='none'&&nav.screen==='welcome') return String(mktPage||'home');
+        if(nav.screen==='login') return 'login'; if(nav.screen==='splash') return null;
+        var d=document.getElementById('desktopShell'); if(d&&d.style.display!=='none') return null;
+        return 'customer-app'; }catch(e){ return null; }
+    }
+    function device(){ var w=window.innerWidth||1200, t=('ontouchstart' in window)||(navigator.maxTouchPoints>0); return w<768?'mobile':(t&&w<1367)?'tablet':'desktop'; }
+    function send(kind,extra,tok){
+      if(off||(kind!=='link'&&Date.now()<wait)) return;
+      var b={kind:kind,visitor:visitor(),session:session(false),page:last,engaged:engaged,webdriver:navigator.webdriver===true};
+      if(kind==='view'){ for(var k in arrive) if(arrive[k]) b[k]=arrive[k]; b.persistent=!quiet; b.device=device(); }
+      for(var x in (extra||{})) b[x]=extra[x];
+      lastSend=Date.now();
+      var hd={'content-type':'application/json'}; if(tok) hd.authorization='Bearer '+tok;
+      fetch(URL_,{method:'POST',keepalive:true,headers:hd,body:JSON.stringify(b)}).then(function(r){ return r.json().catch(function(){return {};}); }).then(function(r){
+        if(tok&&!r.retry&&!r.limited) put('dm-l',who(tok));
+        if(r.off){ off=true; if(tok) put('dm-stats-off','owner'); }
+        else if(r.limited||r.retry) wait=Date.now()+60000;
+        else if(r.expired&&(kind==='beat'||kind==='stage'||kind==='view')){ session(true); send('view'); if(kind==='stage') send('stage',extra); }
+      }).catch(function(){ wait=Date.now()+60000; });
+    }
+    function check(){
+      if(off) return;
+      var t=token();
+      if(t){ var me=who(t); if(!linked&&!quiet&&get('dm-v')&&get('dm-l')!==me){ linked=true; send('link',null,t); } else if(last&&!linked){ linked=true; send('end'); } last=null; return; }
+      linked=false;
+      var p=page(); if(p&&p!==last){ last=p; send('view',{resume:false}); }
+    }
+    function mark(){ lastInput=Date.now(); engaged=true; }
+    ['pointerdown','keydown','touchstart','wheel'].forEach(function(e){ window.addEventListener(e,mark,{passive:true,capture:true}); });
+    document.addEventListener('input',function(e){ var id=e.target&&e.target.id||''; if(!regStarted&&/^trial_/.test(id)&&id!=='trial_plan'){ regStarted=true; check(); if(last) send('stage',{stage:'reg_start'}); } },true);
+    // registration result: runs the real signup untouched, then notes only whether it worked
+    if(typeof window.dmSignup==='function'){ var real=window.dmSignup; window.dmSignup=async function(){ var r=await real.apply(this,arguments); try{ if(r) send('stage',{stage:r.ok?'reg_complete':'reg_error'}); }catch(e){} return r; }; }
+    var shell=document.getElementById('landingShell'); if(shell&&window.MutationObserver) new MutationObserver(check).observe(shell,{childList:true,attributes:true,attributeFilter:['style']});
+    setInterval(function(){ check(); if(last&&!off&&document.visibilityState!=='hidden'&&Date.now()-lastSend>=BEAT&&Date.now()-lastInput<IDLE) send('beat'); },2000);
+    document.addEventListener('visibilitychange',function(){ if(!last) return; if(document.visibilityState==='hidden'){ if(!hidden){ hidden=true; send('end'); } } else if(hidden){ hidden=false; send('beat',{resume:true}); } });
+    window.addEventListener('pagehide',function(){ if(last&&!hidden){ hidden=true; send('end'); } });
+    window.addEventListener('pageshow',function(e){ if(e.persisted&&last){ hidden=false; send('beat',{resume:true}); } });
+    setTimeout(check,0);
+  }catch(e){}
+})();
+</script>

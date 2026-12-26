@@ -1,0 +1,48 @@
+const {chromium,devices}=require('/opt/npm-tools/node_modules/playwright'); const {execSync}=require('child_process');
+const q=(s)=>execSync('psql -h /tmp -p 5544 -U postgres -At',{input:s}).toString().trim(); const R=[]; const ok=(n,c,x)=>{R.push((c?'PASS ':'FAIL ')+n+(c?'':'  -> '+JSON.stringify(x)))};
+const DUA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36', MUA=devices['iPhone 13'].userAgent;
+const tok=(sub)=>JSON.stringify({access_token:'h.'+Buffer.from(JSON.stringify({sub})).toString('base64url')+'.s',refresh_token:'r',user:{id:sub}}); const U='http://localhost:4610';
+(async()=>{ q('truncate web_visitors,web_rate cascade; truncate auth.users cascade');
+ const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-blink-features=AutomationControlled']});
+ const errs=[]; const ctx=async(o={})=>{const c=await b.newContext({userAgent:DUA,viewport:{width:1280,height:800},timezoneId:'America/Chicago',...o});return c}; const pg=async(c)=>{const p=await c.newPage();p.on('pageerror',e=>errs.push(e.message));return p}; const W=(ms)=>new Promise(r=>setTimeout(r,ms));
+ // 1 anonymous mobile visitor from a Facebook campaign, all the way to registration
+ let c=await ctx({...devices['iPhone 13'],userAgent:MUA,extraHTTPHeaders:{'x-geo':'US|TX|Fort Worth'}}), p=await pg(c);
+ await p.goto(U+'/?utm_source=facebook&utm_medium=social&utm_campaign=fall-special&fbclid=SECRET123',{referer:'https://l.facebook.com/l.php?u=private'}); await p.waitForFunction(()=>nav.screen==='welcome'); await W(800);
+ let r=q("select source,utm_campaign,referrer_host,device,city||', '||region||', '||country,entry_page,is_new from web_sessions"); ok('anonymous visit: source, campaign, device, city',r==='Facebook|fall-special|l.facebook.com|mobile|Fort Worth, TX, US|home|t',r);
+ ok('click ids and full addresses are not stored',q("select count(*) from web_sessions s where s::text ~ 'SECRET|private'")==='0'); 
+ await p.evaluate(()=>showMktPage('pricing')); await W(300); await p.evaluate(()=>showMktPage('pricing')); await W(300); await p.evaluate(()=>startTrial('pro')); await W(300);
+ ok('pricing and sign-up steps recorded once each',q("select string_agg(stage,',' order by at) from web_stages")==='pricing,signup_click',q("select string_agg(stage,',') from web_stages"));
+ await p.fill('#trial_shop_name','Secret Shop'); await W(300); await p.fill('#trial_owner_name','Jane Secret'); await p.fill('#trial_email','jane@secret.test'); await p.fill('#trial_phone','8175550100'); await p.fill('#trial_password','longpassword');
+ await p.click('.mkt-trial-form .btn-primary'); await p.waitForSelector('text=Confirm your email'); await W(400);
+ ok('signup still works, start and completion recorded',q("select string_agg(stage,',' order by at) from web_stages")==='pricing,signup_click,reg_start,reg_complete',q("select string_agg(stage,',') from web_stages"));
+ ok('nothing typed in the form is stored',q("select (select count(*) from web_sessions s where s::text ~* 'secret|jane|817555')+(select count(*) from web_visitors s where s::text ~* 'secret|jane|817555')")==='0');
+ // 2 repeat visit + session reuse + legal page
+ await p.goto(U+'/privacy.html'); await W(500); ok('moving to another page stays the same visit',q("select count(*)||'/'||(select count(*) from web_pageviews where page='privacy') from web_sessions")==='1/1',q("select count(*) from web_sessions"));
+ await p.evaluate(()=>{const s=JSON.parse(localStorage.getItem('dm-s'));s.t-=31*60000;localStorage.setItem('dm-s',JSON.stringify(s))}); await p.goto(U+'/'); await W(2500);
+ ok('coming back later = same visitor, second visit, returning',q("select (select count(*) from web_visitors)||'/'||count(*)||'/'||bool_or(not is_new) from web_sessions")==='1/2/true',q("select (select count(*) from web_visitors)||'/'||count(*)||'/'||bool_or(not is_new) from web_sessions"));
+ // 3 visitor from Google, stays online; tiktok with failed signup
+ let c2=await ctx({extraHTTPHeaders:{'x-geo':'US|OK|Tulsa'}}),p2=await pg(c2); await p2.goto(U+'/',{referer:'https://www.google.com/'}); await W(2500);
+ let c3=await ctx({userAgent:MUA+' musical_ly_40',extraHTTPHeaders:{'x-geo':'US|TX|Austin'}}),p3=await pg(c3); await p3.goto(U+'/'); await p3.waitForFunction(()=>nav.screen==='welcome'); await p3.evaluate(()=>startTrial('starter')); await W(300);
+ for(const[k,v]of Object.entries({shop_name:'A',owner_name:'B',email:'bad@x.test',phone:'1',password:'12345678'}))await p3.fill('#trial_'+k,v); await p3.click('.mkt-trial-form .btn-primary'); await W(600);
+ ok('Google and TikTok recognised; failed signup noted',q("select string_agg(distinct source,',' order by source) from web_sessions")==='Direct,Facebook,Google,TikTok'&&q("select count(*) from web_stages where stage='reg_error'")==='1',q("select string_agg(distinct source,',') from web_sessions"));
+ const live=()=>q("begin;select set_config('request.jwt.sub','3c368530-e2b6-41f8-a71b-4b928453649e',true);select owner_web_live()->>'anonymous';commit;").split('\n').find(x=>/^\d+$/.test(x));
+ const OW='3c368530-e2b6-41f8-a71b-4b928453649e'; q(`insert into auth.users(id,created_at) values('${OW}',now()-interval '9 days'),('aaaaaaaa-0000-4000-8000-000000000001',now()); insert into shops values('bbbbbbbb-0000-4000-8000-000000000009','HQ',true); delete from employees; insert into employees values('${OW}','bbbbbbbb-0000-4000-8000-000000000009','platform_owner'),('aaaaaaaa-0000-4000-8000-000000000001',null,'shop_owner')`);
+ ok('3 anonymous visitors online now',live()==='3',live()); await p3.close({runBeforeUnload:false}); await W(500); ok('closing the tab drops to 2',live()==='2',live());
+ await p2.evaluate(()=>{Object.defineProperty(document,'visibilityState',{value:'hidden',configurable:true});document.dispatchEvent(new Event('visibilitychange'))}); await W(300); ok('page in the background is not online',live()==='1',live());
+ await p2.evaluate(()=>{Object.defineProperty(document,'visibilityState',{value:'visible',configurable:true});document.dispatchEvent(new Event('visibilitychange'))}); await W(300); ok('coming back is online again',live()==='2',live());
+ // 4 bots, webdriver, DNT, Europe, opt out
+ const count=()=>q('select count(*) from web_visitors'); let before=count(); let c4=await ctx({userAgent:DUA.replace('Chrome','HeadlessChrome')}); let p4=await pg(c4); await p4.goto(U); await W(2500); ok('headless browser ignored, counted as a bot',count()===before&&q("select sum(hits)>=1 from web_rate where key='bots'")==='t',[before,count(),q("select hits from web_rate where key='bots'")]);
+ for(const[n,o,init]of[['Global Privacy Control',{},()=>Object.defineProperty(navigator,'globalPrivacyControl',{value:true})],['European visitor',{timezoneId:'Europe/Berlin'},()=>{}]]){const cx=await ctx({...o,extraHTTPHeaders:{'x-geo':'DE|BE|Berlin'}});await cx.addInitScript(init);const px=await pg(cx);await px.goto(U);await W(2500);
+  const keys=await px.evaluate(()=>Object.keys(localStorage).filter(k=>/^dm-(v|s|l)$/.test(k)).length); ok(n+': counted, nothing stored in browser, no city',keys===0&&q("select persistent||'|'||coalesce(s.city,'none') from web_visitors v join web_sessions s using(visitor_id) order by first_seen_at desc limit 1")==='false|none',keys);await cx.close();}
+ let c5=await ctx(),p5=await pg(c5);await p5.goto(U+'/privacy.html');await W(400);await p5.click('#dm-stats-optout');before=q('select count(*) from web_pageviews');await p5.goto(U);await W(2500);ok('opt-out button stops tracking',q('select count(*) from web_pageviews')===before);
+ // 5 linking + owner
+ await p.evaluate((t)=>localStorage.setItem('dm-session',t),tok('aaaaaaaa-0000-4000-8000-000000000001')); await W(2600); ok('sign-in joins earlier visits to the account and ends the anonymous visit',q("select count(*) from web_visitors where user_id is not null and not is_owner")==='1'&&q("select s.ended_at is not null from web_sessions s join web_visitors v using(visitor_id) where v.user_id is not null order by started_at desc limit 1")==='t');
+ let c6=await ctx({viewport:{width:1366,height:900}}),p6=await pg(c6);await p6.goto(U);await W(2500);const n0=count();
+ const enter=async(pp,sub)=>{await pp.evaluate((t)=>{localStorage.setItem('dm-session',t);localStorage.setItem('shop-name','Rig');DM_CLOUD=true;window.DM_ACCESS={state:'legacy',can_write:true};DATA.shop.name='Rig';setMode('shop');},tok(sub));await W(1500)};
+ await enter(p6,OW); await W(1800); ok('owner browser flagged and excluded',q('select count(*) from web_visitors where is_owner')==='1');
+ ok('owner sees Website Traffic inside Owner Analytics',await p6.locator('#dmwt').count()===1&&await p6.locator('text=Owner Command Center').count()>=1,await p6.locator('#dMain').innerText().catch(e=>e.message));
+ await p6.screenshot({path:'o1.png'});
+ let c7=await ctx(),p7=await pg(c7);await p7.goto(U);await W(2500);await enter(p7,'aaaaaaaa-0000-4000-8000-000000000001');
+ const st=await p7.evaluate(async()=>{const t=JSON.parse(localStorage.getItem('dm-session')).access_token;return Promise.all(['&part=traffic','&part=traffic&live=1'].flatMap(x=>[fetch('/api/watchtower?view=owner'+x,{headers:{authorization:'Bearer '+t}}).then(r=>r.status),fetch('/api/watchtower?view=owner'+x).then(r=>r.status)]))});
+ ok('shop owner gets 403 and signed-out gets 401, no section shown',st.join()==='403,401,403,401'&&await p7.locator('#dmwt').count()===0,st);
+ const mine=errs.filter(e=>!/rig/.test(e)); ok('no page errors',mine.length===0,mine.slice(0,4)); console.log(R.join('\n')); await b.close();})().catch(e=>{console.log(R.join('\n'));console.error(e);process.exit(1)});

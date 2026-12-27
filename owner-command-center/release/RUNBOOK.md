@@ -77,3 +77,12 @@ Every build step verifies the files it edits by hash and aborts on any mismatch.
 - Go live (owner approval needed for each): 1) apply `supabase/20261226_web_analytics.sql`, 2) production build of the same files, 3) check log for `web-analytics ok` and `conversion ok`, 4) promote.
 - Rollback: promote `dpl_5ZhxtDkZotaAQsZMSYKYckG5j3W2`. The new tables can stay.
 - Recovery: the export restores all 39 tables, but not passwords or sign-in accounts. After a total loss, recreate the owner sign-in with the same user ID (the owner lock depends on it) and have users reset passwords.
+
+## 2026-12-26 — Vehicle intelligence (PREVIEW ONLY, production NOT changed)
+- Branch `feature/vehicle-intelligence`. Preview: `dpl_2RxBGNgQcXnGF1YQQGL21iCPut5y` = the traffic + sign-up release candidate plus `scripts/fetch-vi.mjs` (pins 8e0c929) and `scripts/vehicle-intel.mjs`. Uses the testing database.
+- Adds 12 new tables, no change to existing ones: `supabase/20261227_vehicle_intelligence.sql`. No new Vercel function (`/api/vehicles?resource=...`), no paid service, no new keys.
+- Removes from the live code: random "plate lookup" vehicles in Bay Station, made-up VINs, unsourced sample specifications, partial part-number matching when stock is reduced.
+- Tests: 83/83 vehicle journey and 74/74 sign-up, billing and invoice regression, both local with the real server code and database rules (login and Stripe simulated). Restored production copy: existing data and structure identical after the migration and after the rollback.
+- Data in testing: NHTSA makes, models and 1996-2027 year lists. EPA engine lists NOT loaded: fueleconomy.gov was down for maintenance. No oil, fluid or filter data is included.
+- Go live (owner approval needed for each): 1) the web analytics migration, 2) `20261227_vehicle_intelligence.sql`, 3) load NHTSA and EPA data, 4) production build, 5) promote.
+- Rollback: promote `dpl_5ZhxtDkZotaAQsZMSYKYckG5j3W2`; tables can stay. Full removal: `supabase/rollback_20261227_vehicle_intelligence.sql`.

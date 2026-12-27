@@ -1,0 +1,50 @@
+// Quick Sell register, saved drawer, saved inventory and business types. Runs inside /api/customers?resource=register because the hosting plan
+// allows no further functions. Money, tax, stock and permissions are decided by the database functions, never by the browser.
+import { readBody, httpError } from './supabase.js';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const EDIT = new Set(['shop_owner', 'manager', 'platform_owner']), STAFF = new Set([...EDIT, 'service_advisor', 'cashier', 'accountant']);
+const txt = (v, n) => { const s = String(v ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim(); return s && s !== '—' ? s.slice(0, n) : null; };
+const must = ({ data, error }) => { if (error) throw error; return data; };
+const ICOLS = 'id, name, part_number, sku, barcode, category, department, tax_category, track_stock, quick_button, stock, reorder_point, reorder_qty, cost, sell_price, vendor, extra';
+async function rpc(db, fn, args) { const { data, error } = await db.rpc(fn, args); if (!error) return data; const c = error.code; if (['23514', '22023', 'P0002', '42501'].includes(c)) throw httpError(c === '42501' ? 403 : c === 'P0002' ? 404 : c === '23514' ? 409 : 400, /violates|constraint/.test(error.message) ? 'Those details are not valid.' : error.message); if (c === '23505') throw httpError(409, 'That was already saved.'); throw error; }
+async function paged(q) { const out = []; for (let a = 0; a < 20000; a += 1000) { const p = must(await q(a)); out.push(...p); if (p.length < 1000) break; } return out; }
+const EXTRA = ['taxable', 'commissionType', 'commissionValue', 'laborHours', 'laborRate', 'unit', 'icon', 'description', 'storageLocation', 'brand'];
+function itemRow(b, partial) {
+  const u = {}, has = (k) => b[k] !== undefined; const money = (k, col) => { if (!has(k)) return; const n = Number(b[k]); if (!Number.isFinite(n) || n < 0 || n > 1e6) throw httpError(400, 'Check the price and cost.'); u[col] = Math.round(n * 100) / 100; }; const int = (k, col) => { if (!has(k)) return; const n = Number(b[k]); if (!Number.isInteger(n) || Math.abs(n) > 1e6) throw httpError(400, 'Stock numbers must be whole numbers.'); u[col] = n; };
+  if (!partial || has('name')) { u.name = txt(b.name, 120); if (!u.name) throw httpError(400, 'Every item needs a name.'); }
+  for (const [k, c, n] of [['partNumber', 'part_number', 60], ['sku', 'sku', 60], ['barcode', 'barcode', 60], ['category', 'category', 60], ['department', 'department', 30], ['vendor', 'vendor', 80]]) if (has(k)) u[c] = txt(b[k], n);
+  money('price', 'sell_price'); money('cost', 'cost'); int('reorderPoint', 'reorder_point'); int('reorderQty', 'reorder_qty'); if (!partial) int('stock', 'stock');
+  if (has('taxCategory')) { if (!/^[a-z0-9_]{2,30}$/.test(String(b.taxCategory))) throw httpError(400, 'Choose a tax type.'); u.tax_category = b.taxCategory; } if (has('trackStock')) u.track_stock = b.trackStock === true; if (has('quickButton')) u.quick_button = b.quickButton === true;
+  if (b.extra && typeof b.extra === 'object') { u.extra = {}; for (const k of EXTRA) if (['string', 'number', 'boolean'].includes(typeof b.extra[k])) u.extra[k] = typeof b.extra[k] === 'string' ? b.extra[k].slice(0, 200) : b.extra[k]; } return u;
+}
+export async function handleRegister(req, res, db, shopId) {
+  const q = req.query || {}, a = String(q.do || ''), get = req.method === 'GET', post = req.method === 'POST', b = post ? readBody(req) : {}; res.setHeader('Cache-Control', 'no-store');
+  const role = must(await db.rpc('current_shop_role')); const edit = EDIT.has(role); const mgr = () => { if (!edit) throw httpError(403, 'Only the owner or a manager can change items.'); };
+  const SALE = 'id, sale_number, session_id, customer_id, subtotal_cents, discount_cents, discount_reason, coupon_code, tax_cents, total_cents, tax_exempt, tendered_cents, change_cents, refunded_cents, status, created_at';
+  const sales = async (rows) => { if (!rows.length) return []; const ids = rows.map((r) => r.id), L = [], P = [], R = []; for (let i = 0; i < ids.length; i += 60) { const part = ids.slice(i, i + 60); const [l, p, r] = await Promise.all([db.from('retail_sale_lines').select('id, sale_id, line_no, item_id, label, sku, department, qty, unit_price_cents, gross_cents, discount_cents, net_cents, tax_cents, refunded_qty, refunded_cents, refunded_tax_cents').in('sale_id', part).order('line_no').limit(1000), db.from('retail_sale_payments').select('sale_id, method, amount_cents, reference').in('sale_id', part).limit(1000), db.from('retail_refunds').select('id, sale_id, kind, amount_cents, payments, reason, created_at').in('sale_id', part).limit(1000)]); L.push(...must(l)); P.push(...must(p)); R.push(...must(r)); } return rows.map((s) => ({ ...s, lines: L.filter((x) => x.sale_id === s.id), payments: P.filter((x) => x.sale_id === s.id), refunds: R.filter((x) => x.sale_id === s.id) })); };
+  if (get && a === 'boot') {
+    const op = must(await db.from('shop_operating').select('modes, tax_categories, receipt_note').eq('shop_id', shopId).maybeSingle()); const items = await paged((o) => db.from('inventory_items').select(ICOLS).is('archived_at', null).order('id').range(o, o + 999));
+    if (!STAFF.has(role)) return res.status(200).json({ shopId, role, operating: op, items, state: null, sales: [], sessions: [], canEdit: false, canSell: false });
+    const [state, rows, ses] = await Promise.all([rpc(db, 'register_state', {}), db.from('retail_sales').select(SALE).order('created_at', { ascending: false }).limit(200), db.from('register_sessions').select('id, opened_at, closed_at, opening_cents, expected_cents, counted_cents, over_short_cents, notes').order('opened_at', { ascending: false }).limit(60)]);
+    return res.status(200).json({ shopId, role, operating: op, items, state, sales: await sales(must(rows)), sessions: must(ses), canEdit: edit, canSell: role !== 'accountant' });
+  }
+  if (get && a === 'sales') { const d = (v) => { const t = new Date(v); if (Number.isNaN(+t)) throw httpError(400, 'Choose dates.'); return t.toISOString(); }; return res.status(200).json({ sales: await sales(must(await db.from('retail_sales').select(SALE).gte('created_at', d(q.from)).lte('created_at', d(q.to)).order('created_at', { ascending: false }).limit(300))) }); }
+  if (get && a === 'report') { const f = new Date(q.from), t = new Date(q.to); if (Number.isNaN(+f) || Number.isNaN(+t) || t <= f || t - f > 400 * 864e5) throw httpError(400, 'Choose a period of up to a year.'); return res.status(200).json({ report: await rpc(db, 'shop_sales_report', { p_from: f.toISOString(), p_to: t.toISOString() }) }); }
+  if (get && a === 'state') return res.status(200).json({ state: await rpc(db, 'register_state', {}) });
+  if (!post) throw httpError(get ? 404 : 405, get ? 'Not found' : 'Method not allowed');
+  const uid = (v) => { if (!UUID.test(String(v || ''))) throw httpError(400, 'Invalid request.'); return v; }; const cents = (v) => { if (!Number.isSafeInteger(v)) throw httpError(400, 'Check the amount.'); return v; };
+  if (a === 'checkout') { uid(b.id); return res.status(200).json({ sale: await rpc(db, 'retail_checkout', { p: b }), state: await rpc(db, 'register_state', {}) }); }
+  if (a === 'refund') { uid(b.id); uid(b.sale_id); return res.status(200).json({ sale: await rpc(db, 'retail_refund', { p: b }), state: await rpc(db, 'register_state', {}) }); }
+  if (a === 'open') return res.status(200).json({ state: await rpc(db, 'register_open', { p_id: uid(b.id), p_cents: cents(b.cents), p_counts: b.counts || null }) });
+  if (a === 'cash') return res.status(200).json({ state: await rpc(db, 'register_cash', { p_id: uid(b.id), p_type: b.type, p_cents: cents(b.cents), p_category: txt(b.category, 60) || 'Other', p_memo: txt(b.memo, 300) || '' }) });
+  if (a === 'close') return res.status(200).json({ closed: await rpc(db, 'register_close', { p_id: uid(b.id), p_counted: cents(b.cents), p_counts: b.counts || null, p_notes: txt(b.notes, 500) }) });
+  if (a === 'operating') return res.status(200).json({ operating: await rpc(db, 'shop_operating_save', { p: b }) });
+  if (a === 'stock') { if (!Array.isArray(b.rows)) throw httpError(400, 'Invalid request.'); return res.status(200).json({ stock: await rpc(db, 'inventory_apply', { p_type: b.type, p_ref: uid(b.ref), p_rows: b.rows.map((r) => ({ item_id: uid(r.item_id), delta: cents(r.delta) })), p_note: txt(b.note, 200) }) }); }
+  if (a === 'items') { // add, or change details. Stock itself only changes through "stock", a sale or an invoice, so every change is on record.
+    mgr(); const list = Array.isArray(b.items) ? b.items : []; if (!list.length || list.length > 500) throw httpError(400, 'Send 1 to 500 items.'); const out = []; const dupe = (e) => { if (e.code === '23505') throw httpError(409, 'Another item already uses that barcode.'); throw e; };
+    const add = list.filter((x) => x.isNew).map((x) => ({ ...itemRow(x, false), id: uid(x.id), shop_id: shopId })); if (add.length) { const have = new Set(must(await db.from('inventory_items').select('id').in('id', add.map((x) => x.id))).map((x) => x.id)); const keys = [...new Set(add.flatMap((x) => Object.keys(x)))], blank = { tax_category: 'standard', track_stock: true, quick_button: false, extra: {}, stock: 0, reorder_point: 0, reorder_qty: 0 }; const fresh = add.filter((x) => !have.has(x.id)).map((x) => Object.fromEntries(keys.map((k) => [k, x[k] ?? blank[k] ?? null]))); if (fresh.length) { const { data, error } = await db.from('inventory_items').insert(fresh).select(ICOLS); if (error) dupe(error); out.push(...data); } }
+    for (const x of list.filter((y) => !y.isNew)) { const u = { ...itemRow(x, true), updated_at: new Date().toISOString() }; if (x.archived === true) u.archived_at = new Date().toISOString(); const { data, error } = await db.from('inventory_items').update(u).eq('id', uid(x.id)).select(ICOLS); if (error) dupe(error); if (!data.length) throw httpError(404, 'Item not found.'); out.push(data[0]); }
+    return res.status(200).json({ items: out });
+  }
+  throw httpError(404, 'Not found');
+}

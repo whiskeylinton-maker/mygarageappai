@@ -93,3 +93,12 @@ Every build step verifies the files it edits by hash and aborts on any mismatch.
 - Retail sales have their own records, so invoices keep requiring a real customer and vehicle. No new Vercel function: `/api/customers?resource=register`.
 - Order for go-live (approval needed for each): web analytics, vehicle intelligence, quick sell migrations; NHTSA/EPA data; production build; promote. Rollback: promote `dpl_5ZhxtDkZotaAQsZMSYKYckG5j3W2`; tables can stay. After real sales exist, do NOT run the removal file without exporting them.
 - Tests: 74 sign-up/billing/invoice, 83 vehicle, 72 Quick Sell, all local with real server code and database rules; same results on the hosted testing database for a sale, repeat, void and report (rolled back).
+
+## 2026-12-27 — Release 1: saved records, tax rate, email links (PREVIEW ONLY, production NOT changed)
+- Preview `dpl_2o9A535V9xCbEoDVjX3AnGnnt8xQ` (testing database) = the previous Release 1 preview plus `scripts/fetch-rec.mjs` (pins f3d1b32) and `scripts/records.mjs`. Supersedes `dpl_9KohBjuuF8HgFYeLt56BWbAfA9LP`.
+  `dpl_2GSpF736beZMauXDgSXc8wkawTd8` failed: the pinned base page did not match during that build. The file itself was intact and the same files built on retry; `build.mjs` does not check the download status.
+- Database: `supabase/20261229_saved_records.sql` (one new table, one new function, no change to existing tables). Applied to drivemetrik-test only. Goes live after the quick sell migration, with separate approval.
+- Fixes: team, time clock, estimates, inspections and photos, follow-ups, fleet, purchase orders and settings are saved; New Estimate works; sales tax rate is saved and a shop with 0% is asked to set it; fleet bill numbers are unique; emailed links from a preview return to that preview.
+- Tests (`testing/saved-records/`, local server against drivemetrik-test, 5 fixture logins created by SQL): 18 server rules, 28 screens, 4 smoke, 21 email link addresses. NOT re-run on this build: the 74 sign-up/billing, 83 vehicle and 72 Quick Sell suites. NOT tested: signed-in use of the hosted preview; any real email delivery.
+- Fixtures still in drivemetrik-test: shops "REC Test Shop A/B" and logins rec-*@example.com. Delete when finished.
+- Email: custom SMTP is off in production, so only project team members receive sign-up and reset emails. Plan: Resend free plan, domain mail.drivemetrik.com, separate sending-only keys for test and production, typed only into Supabase.

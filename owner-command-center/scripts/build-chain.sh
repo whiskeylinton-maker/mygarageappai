@@ -26,3 +26,5 @@ node scripts/conversion.mjs
 node scripts/fetch-vi.mjs
 node scripts/vehicle-intel.mjs
 node scripts/quick-sell.mjs
+node scripts/fetch-rec.mjs
+node scripts/records.mjs

@@ -10,8 +10,8 @@ Baseline = live deployment `dpl_5ZhxtDkZotaAQsZMSYKYckG5j3W2`, not GitHub `main`
 | Open/Close Day drawer | Live version is not saved. Now saved (preview) |
 | Inventory | Live version is per device. Now saved to the account (preview) |
 | Vehicle form, VIN decode, own-record plate search, specs, filter brands | In preview |
-| Employees, time clock, pay, fleet accounts, estimates, inspections, follow-ups | Screens exist; not yet verified as saved in the database. Audit before extending |
+| Employees, time clock, pay, fleet accounts, estimates, inspections, follow-ups, purchase orders, shop settings | Were lost on refresh or kept on one device. Now saved per shop (`shop_records`), preview only. Not built: emailing estimates |
 | Tire & wheel, car wash memberships, detailing, purchase orders, transfers, online booking, accounts receivable aging | Missing |
-| Multi-location | Missing: one login belongs to one shop. Pricing page and dashboard already mention it |
+| Multi-location | Missing: one login belongs to one shop. Now labelled "coming soon" (preview only) |
 | Card processing for shops, SMS/email sending, QuickBooks | Need outside accounts. Not started |
 | Specs, parts fitment, plate-to-VIN data | Need licensed data. Not started |

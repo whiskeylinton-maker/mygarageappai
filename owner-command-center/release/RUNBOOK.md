@@ -86,3 +86,10 @@ Every build step verifies the files it edits by hash and aborts on any mismatch.
 - Data in testing: NHTSA makes, models and 1996-2027 year lists. EPA engine lists NOT loaded: fueleconomy.gov was down for maintenance. No oil, fluid or filter data is included.
 - Go live (owner approval needed for each): 1) the web analytics migration, 2) `20261227_vehicle_intelligence.sql`, 3) load NHTSA and EPA data, 4) production build, 5) promote.
 - Rollback: promote `dpl_5ZhxtDkZotaAQsZMSYKYckG5j3W2`; tables can stay. Full removal: `supabase/rollback_20261227_vehicle_intelligence.sql`.
+
+## 2026-12-26 — Release 1: business types + Quick Sell (PREVIEW ONLY, production NOT changed)
+- Branch `feature/release-1-quick-sell` (on top of vehicle intelligence, sign-up fixes and traffic). Preview `dpl_9KohBjuuF8HgFYeLt56BWbAfA9LP`, testing database.
+- Database: `supabase/20261228_quick_sell.sql`. 7 new tables, 13 new functions, optional columns on `inventory_items` (empty in production). Reuses cash_transactions, coupons, payments, shops. No other existing table changes. Restored production copy: data and structure unchanged except those columns; rollback exact.
+- Retail sales have their own records, so invoices keep requiring a real customer and vehicle. No new Vercel function: `/api/customers?resource=register`.
+- Order for go-live (approval needed for each): web analytics, vehicle intelligence, quick sell migrations; NHTSA/EPA data; production build; promote. Rollback: promote `dpl_5ZhxtDkZotaAQsZMSYKYckG5j3W2`; tables can stay. After real sales exist, do NOT run the removal file without exporting them.
+- Tests: 74 sign-up/billing/invoice, 83 vehicle, 72 Quick Sell, all local with real server code and database rules; same results on the hosted testing database for a sale, repeat, void and report (rolled back).

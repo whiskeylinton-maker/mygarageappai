@@ -1,0 +1,3 @@
+-- Removes ONLY what 20261227_vehicle_intelligence.sql created, including anything shops saved in those new tables. Existing tables are not touched.
+drop table if exists public.vehicle_lookups, public.shop_filter_settings, public.filter_crossrefs, public.filter_fitments, public.service_specs, public.vehicle_details, public.vin_decodes, public.vehicle_configs, public.vehicle_model_fetches, public.vehicle_model_years, public.vehicle_models, public.vehicle_makes;
+drop function if exists public.vi_find_vehicles(text,text), public.vi_save(text,jsonb,uuid), public.vi_lookup_allowed(text), public.vi_guard(), public.vi_can_verify(), public.vi_can_manage(), public.vi_key(text);

@@ -23,3 +23,5 @@ node scripts/fetch-wa.mjs
 node scripts/web-analytics.mjs
 node scripts/fetch-conversion.mjs
 node scripts/conversion.mjs
+node scripts/fetch-vi.mjs
+node scripts/vehicle-intel.mjs

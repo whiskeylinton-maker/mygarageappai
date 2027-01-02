@@ -57,7 +57,7 @@ export function mapVpic(r) {
   const engine = ev && !hyb ? 'Battery Electric' : [l ? l.toFixed(1) + 'L' : '', turbo ? 'Turbo' : '', shape, /diesel/i.test(fuel || '') ? 'Diesel' : '', hyb].filter(Boolean).join(' ') || null;
   let model = g('Model'); const series = g('Series'); if (model && series && /^[A-Z]?-?\d{2,4}(HD)?$/i.test(series) && !key(model).includes(key(series))) model += ' ' + series;
   const ts = g('TransmissionStyle'), sp = g('TransmissionSpeeds');
-  return { year: yr(g('ModelYear')), make: makeName(g('Make')), model, trim: /\//.test(g('Trim') || '') ? null : g('Trim'), trimOptions: /\//.test(g('Trim') || '') ? g('Trim') : null, engine, displacementL: l ? Math.round(l * 10) / 10 : null, cylinders: cyl, engineConfig: cfg, engineCode: g('EngineModel'), fuel: hyb ? `${fuel || 'Gasoline'} / Electric` : fuel,
+  return { year: yr(g('ModelYear')), make: makeName(g('Make')), model, trim: /\//.test(g('Trim') || '') ? null : g('Trim'), trimOptions: /\//.test(g('Trim') || '') ? g('Trim') : null, engine, displacementL: l ? Math.round(l * 10) / 10 : null, displacementCc: Math.round(Number(g('DisplacementCC'))) || null, cylinders: cyl, engineConfig: cfg, engineCode: g('EngineModel'), fuel: hyb ? `${fuel || 'Gasoline'} / Electric` : fuel,
     aspiration: turbo ? 'Turbocharged' : sup ? 'Supercharged' : null, transmission: ts ? [sp ? sp + '-Speed' : '', ts].filter(Boolean).join(' ') : null, drivetrain: drive(g('DriveType')), body: g('BodyClass'), vehicleType: g('VehicleType') };
 }
 async function vpic(path) {
@@ -159,8 +159,19 @@ function specRow(b) { const a = application(b); if (typeof a === 'string') retur
 function filterRow(b) { const a = application(b); if (typeof a === 'string') return a; if (!CATS.includes(b.category)) return 'Unknown filter type'; const brand = txt(b.brand, 60), pn = txt(b.partNumber, 60); if (!brand || !pn || !/\d/.test(pn)) return 'Brand and part number are needed'; return { ...a, category: b.category, brand, part_number: pn, qualifiers: txt(b.qualifiers, 200) }; }
 const save = async (db, table, row, replaces) => { const { data, error } = await db.rpc('vi_save', { p_table: table, p_row: row, p_replaces: UUID.test(String(replaces || '')) ? replaces : null }); if (error) { if (error.code === '42501') throw httpError(403, /row-level/.test(error.message) ? 'Not permitted' : error.message); if (error.code === '23514') throw httpError(400, /constraint/.test(error.message) ? 'That record is not valid' : error.message); throw error; } return data; };
 
-// ---- outside plate lookup: prepared, OFF. No provider is connected, no account exists and nothing can be charged. ------------
-export const plateProvider = () => ({ enabled: false, reason: 'Outside plate lookup is not switched on. This searches your own shop records only.' });
+// ---- outside plate lookup (Auto.dev): built, OFF. It works only when the owner buys a plan, saves the key on the server AND sets PLATE_LOOKUP_ENABLED=true.
+// Without both, no request is ever sent and nothing can be charged. The key never reaches the browser. Only the vehicle is read from the answer; anything about a person is dropped.
+const plateOn = () => process.env.PLATE_LOOKUP_ENABLED === 'true' && !!process.env.AUTODEV_API_KEY;
+export const plateProvider = () => (plateOn() ? { enabled: true } : { enabled: false, reason: 'Outside plate lookup is not switched on. This searches your own shop records only.' });
+export const UNVERIFIED = 'Vehicle could not be verified. Please enter the VIN or select the vehicle manually.';
+export async function plateToVin(plate, state, shopId, userId, io = {}) {
+  const get = io.fetch || fetch, admin = io.admin || adminClient(); if (!plateOn() || !state || !admin) return null; const cap = Number(process.env.PLATE_LOOKUP_DAILY_LIMIT) || 25;
+  const { count, error } = await admin.from('vehicle_lookups').select('id', { count: 'exact', head: true }).eq('shop_id', shopId).eq('kind', 'plate_external').gte('created_at', new Date(Date.now() - 864e5).toISOString()); if (error) return null; if ((count || 0) >= cap) return { limit: true };
+  const { error: e2 } = await admin.from('vehicle_lookups').insert({ shop_id: shopId, user_id: userId, kind: 'plate_external' }); if (e2) return null;   // counted before asking: a paid request is never repeated without limit
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 8000); let r; try { const x = await get(`https://api.auto.dev/plate/${state}/${encodeURIComponent(plate)}`, { signal: c.signal, headers: { authorization: 'Bearer ' + process.env.AUTODEV_API_KEY, accept: 'application/json' } }); r = x.ok ? await x.json() : null; } catch { r = null; } finally { clearTimeout(t); }
+  const v = checkVin(r?.vin); if (!r || !v.ok || !v.digit) return null; const g = (k, n) => txt(typeof r[k] === 'string' || typeof r[k] === 'number' ? r[k] : null, n);
+  return { vin: v.vin, provider: { year: yr(r.year), make: g('make', 60), model: g('model', 80), trim: g('trim', 80), engine: g('engine', 80), transmission: g('transmission', 80), drivetrain: drive(g('drivetrain', 40)) } };
+}
 
 export async function handleVehicleIntel(req, res, db, shopId, user) {
   const q = req.query || {}, r = q.resource, get = req.method === 'GET', post = req.method === 'POST', b = post ? readBody(req) : {};
@@ -181,7 +192,10 @@ export async function handleVehicleIntel(req, res, db, shopId, user) {
     const p = plateKey(b.plate), st = /^[A-Z]{2}$/.test(String(b.state || '').toUpperCase()) ? b.state.toUpperCase() : null; if (p.length < 2 || p.length > 10) throw httpError(400, 'Enter a license plate');
     if (must(await db.rpc('vi_lookup_allowed', { p_kind: 'plate_shop' })) !== true) throw httpError(429, 'Too many lookups. Wait a few minutes.');
     const matches = await ownVehicles(db, null, p, (v) => { if (plateKey(v.license_plate) === p) return !st || !v.plate_state || v.plate_state === st ? 'plate' : 'other_state'; return (Array.isArray(v.plate_history) ? v.plate_history : []).some((h) => plateKey(h?.plate) === p) ? 'old_plate' : null; });
-    return res.status(200).json({ matches: matches.sort((a, z) => (a.match === 'plate' ? 0 : 1) - (z.match === 'plate' ? 0 : 1)), external: plateProvider() });
+    let candidate = null, limited = false; if (!matches.length && plateOn()) { const o = await plateToVin(p, st, shopId, user.id); limited = !!o?.limit; if (o?.vin) { const d = await decode(vinPattern(o.vin), o.provider.year).catch(() => null), v = d && mapVpic(d.r), pv = o.provider, warnings = [];
+      const x = {}; for (const k of ['year', 'make', 'model', 'trim', 'engine', 'transmission', 'drivetrain']) x[k] = v?.[k] || pv[k] || null; if (v) { if (pv.year && v.year && pv.year !== v.year) warnings.push(`The two sources disagree on the year (${v.year} or ${pv.year}).`); if (pv.make && v.make && key(pv.make) !== key(v.make)) warnings.push(`The two sources disagree on the make (${v.make} or ${pv.make}).`); } else warnings.push('NHTSA did not confirm this VIN. Compare every detail with the vehicle.');
+      if (x.year && x.make && x.model) candidate = { ...(v || {}), ...x, vin: o.vin, licensePlate: p, plateState: st, warnings }; } }
+    return res.status(200).json({ candidate, limited, matches: matches.sort((a, z) => (a.match === 'plate' ? 0 : 1) - (z.match === 'plate' ? 0 : 1)), external: plateProvider() });
   }
   if (r === 'specs' && get) return res.status(200).json(await specsFor(db, q));
   if (r === 'library' && get) {

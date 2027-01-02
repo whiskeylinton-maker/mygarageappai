@@ -102,9 +102,16 @@ async function models(db, year, make) {
   if (mk && (year < 1996 || !out.size)) { limited = true; for (const m of must(await db.from('vehicle_models').select('name').eq('make_id', mk.id).limit(1000))) add(m.name, 'NHTSA', false); }
   return { models: [...out.values()].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })), limited };
 }
+// The EPA and NHTSA name some vehicles differently ("Silverado K15 4WD" / "Silverado 1500"). This matches whole words only and never crosses weight classes: a 2500 never gets a 1500's engines.
+export function configFits(row, model) {
+  const words = String(row.model || '').split(/\s+/), k = key(model); for (let n = 1; n <= words.length; n++) if (key(words.slice(0, n).join('')) === k) return true;
+  const m = /^(.+?)\s*(1500|2500|3500)(?:\s*HD)?$/i.exec(String(model || '').trim()); if (!m || key(row.base_model) !== key(m[1])) return false;
+  const other = /\b(1500|2500|3500)\b/.exec(row.model); if (other) return other[1] === m[2]; return m[2] === '1500' && !/\bEV\b/i.test(row.model);
+}
 async function engines(db, year, make, model) {
-  const mk = key(make), k = key(model), q = () => db.from('vehicle_configs').select('model, engine, transmission, drive, fuel, aspiration, displacement_l, cylinders, body').eq('year', year).eq('make_key', mk);
-  let rows = must(await q().eq('base_key', k).limit(500)); if (!rows.length) rows = must(await q().eq('model_key', k).limit(500));
+  const mk = key(make), k = key(model), q = (m) => db.from('vehicle_configs').select('model, base_model, engine, transmission, drive, fuel, aspiration, displacement_l, cylinders, body').eq('year', year).eq('make_key', m);
+  let rows = must(await q(mk).eq('base_key', k).limit(500)); if (!rows.length) rows = must(await q(mk).limit(1000)).filter((r) => configFits(r, model));
+  if (!rows.length && mk === 'ram' && year <= 2012) rows = must(await q('dodge').limit(1000)).filter((r) => configFits(r, 'Ram ' + model)); // Ram was sold as Dodge until then, and the EPA still lists it there
   const by = new Map(); for (const r of rows) { if (!r.engine) continue; const e = by.get(r.engine) || by.set(r.engine, { engine: r.engine, displacementL: r.displacement_l === null ? null : Number(r.displacement_l), cylinders: r.cylinders, fuel: r.fuel, aspiration: r.aspiration, body: r.body, transmissions: [], drives: [] }).get(r.engine); for (const [a, v] of [['transmissions', r.transmission], ['drives', r.drive]]) if (v && !e[a].includes(v)) e[a].push(v); }
   return { engines: [...by.values()].sort((a, b) => (a.displacementL || 0) - (b.displacementL || 0)), source: rows.length ? 'EPA' : null };
 }

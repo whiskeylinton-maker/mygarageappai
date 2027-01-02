@@ -47,6 +47,8 @@ export function checkVin(raw) {
 // The serial number is masked: NHTSA only needs the pattern, so a customer's full VIN is never sent or cached.
 export const vinPattern = (v) => v.slice(0, 8) + '*' + v.slice(9, 11) + (v[2] === '9' ? v.slice(11, 14) : '');
 const drive = (d) => { const s = String(d || ''); if (!s) return null; if (/4WD|4x4|4-Wheel/i.test(s)) return '4WD'; if (/AWD|All-Wheel/i.test(s)) return 'AWD'; if (/FWD|Front/i.test(s)) return 'FWD'; if (/RWD|Rear|4x2|2WD/i.test(s)) return /4x2|2WD/i.test(s) && !/RWD|Rear/i.test(s) ? '2WD' : 'RWD'; return s.slice(0, 40); };
+// NHTSA fills in cc from the rounded litres when it has nothing better (5.3 L -> "5300"). Only a figure that says more than the litres do is kept.
+const ccOf = (l, cc) => { const c = Math.round(cc) || 0; return c > 0 && c !== Math.round(Math.round(Number(l) * 10) * 100) ? c : null; };
 export function mapVpic(r) {
   const g = (k) => { const s = String(r?.[k] ?? '').trim(); return s && !/^not applicable$/i.test(s) ? s : null; };
   if (!g('Make')) return null;
@@ -57,7 +59,7 @@ export function mapVpic(r) {
   const engine = ev && !hyb ? 'Battery Electric' : [l ? l.toFixed(1) + 'L' : '', turbo ? 'Turbo' : '', shape, /diesel/i.test(fuel || '') ? 'Diesel' : '', hyb].filter(Boolean).join(' ') || null;
   let model = g('Model'); const series = g('Series'); if (model && series && /^[A-Z]?-?\d{2,4}(HD)?$/i.test(series) && !key(model).includes(key(series))) model += ' ' + series;
   const ts = g('TransmissionStyle'), sp = g('TransmissionSpeeds');
-  return { year: yr(g('ModelYear')), make: makeName(g('Make')), model, trim: /\//.test(g('Trim') || '') ? null : g('Trim'), trimOptions: /\//.test(g('Trim') || '') ? g('Trim') : null, engine, displacementL: l ? Math.round(l * 10) / 10 : null, displacementCc: Math.round(Number(g('DisplacementCC'))) || null, cylinders: cyl, engineConfig: cfg, engineCode: g('EngineModel'), fuel: hyb ? `${fuel || 'Gasoline'} / Electric` : fuel,
+  return { year: yr(g('ModelYear')), make: makeName(g('Make')), model, trim: /\//.test(g('Trim') || '') ? null : g('Trim'), trimOptions: /\//.test(g('Trim') || '') ? g('Trim') : null, engine, displacementL: l ? Math.round(l * 10) / 10 : null, displacementCc: ccOf(l, Number(g('DisplacementCC'))), cylinders: cyl, engineConfig: cfg, engineCode: g('EngineModel'), fuel: hyb ? `${fuel || 'Gasoline'} / Electric` : fuel,
     aspiration: turbo ? 'Turbocharged' : sup ? 'Supercharged' : null, transmission: ts ? [sp ? sp + '-Speed' : '', ts].filter(Boolean).join(' ') : null, drivetrain: drive(g('DriveType')), body: g('BodyClass'), vehicleType: g('VehicleType') };
 }
 async function vpic(path) {

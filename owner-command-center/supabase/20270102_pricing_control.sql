@@ -1,12 +1,17 @@
 -- DriveMetrik pricing control: who may change prices, a record of every price change, full line details on jobs and invoices, and employee PIN sessions that
 -- the DATABASE enforces. Additive: new tables, new nullable columns, and seven existing functions replaced with versions that keep their old behavior and add checks.
--- No row of any shop is changed. Undo with rollback_20270102_pricing_control.sql.
+-- Running this file changes no existing row: it has no DROP, TRUNCATE, or top-level DELETE or UPDATE. Undo with rollback_20270102_pricing_control.sql.
+
+-- ---- 0. keep the exact text of the four functions this file replaces, so the rollback puts back exactly what was here -----------
+create table public.pricing_function_backup (name text primary key, definition text not null, saved_at timestamptz not null default now());
+alter table public.pricing_function_backup enable row level security; revoke all on public.pricing_function_backup from public, anon, authenticated;
+insert into public.pricing_function_backup (name, definition) select f, pg_get_functiondef(f::regprocedure) from unnest(array['public.current_shop_role()','public.is_platform_owner()','public.dm_checkout_job(uuid,jsonb,numeric,boolean)','public.shop_records_save(jsonb)']) f;
 
 -- ---- 1. employee PIN sessions ------------------------------------------------------------------------------------------
 -- A PIN used to change only the screen: the server still saw the owner. Now the signed-in session itself is marked with the employee's role, so every rule
 -- that asks current_shop_role() applies to the employee. A PIN can never give more than the account that is signed in.
 create table public.staff_sessions (session_id uuid primary key, user_id uuid not null, shop_id uuid not null references public.shops(id) on delete cascade,
-  employee_id text not null, employee_name text not null, title text not null, role public.shop_role not null, started_at timestamptz not null default now());
+  employee_id text not null, employee_name text not null, title text not null, role public.shop_role not null, started_at timestamptz not null default now(), ended_at timestamptz);
 create table public.staff_pin_tries (shop_id uuid not null references public.shops(id) on delete cascade, who text not null, fails int not null default 0, locked_until timestamptz, primary key (shop_id, who));
 alter table public.staff_sessions enable row level security; alter table public.staff_pin_tries enable row level security;
 revoke all on public.staff_sessions, public.staff_pin_tries from public, anon, authenticated;
@@ -16,18 +21,18 @@ create function public.auth_session_id() returns uuid language sql stable set se
 revoke all on function public.auth_session_id() from public, anon; grant execute on function public.auth_session_id() to authenticated;
 
 create or replace function public.current_shop_role() returns public.shop_role language sql stable security definer set search_path to '' as $$
-  select coalesce((select s.role from public.staff_sessions s where s.session_id = public.auth_session_id() and s.user_id = e.user_id and s.shop_id = e.shop_id), e.role)
+  select coalesce((select s.role from public.staff_sessions s where s.session_id = public.auth_session_id() and s.ended_at is null and s.user_id = e.user_id and s.shop_id = e.shop_id), e.role)
   from public.employees e where e.user_id = auth.uid() and e.active and e.shop_id is not null $$;
 
 create function public.in_staff_session() returns boolean language sql stable security definer set search_path to '' as $$
-  select exists (select 1 from public.staff_sessions s where s.session_id = public.auth_session_id() and s.user_id = auth.uid()) $$;
+  select exists (select 1 from public.staff_sessions s where s.session_id = public.auth_session_id() and s.ended_at is null and s.user_id = auth.uid()) $$;
 revoke all on function public.in_staff_session() from public, anon; grant execute on function public.in_staff_session() to authenticated;
 
 do $$ declare d text := pg_get_functiondef('public.is_platform_owner()'::regprocedure); n text; begin   -- same owner check as before, and never while an employee PIN is in use
   n := regexp_replace(d, '(select\s+)(auth\.uid\(\) = )', '\1not public.in_staff_session() and \2'); if n = d then raise exception 'is_platform_owner changed: review first'; end if; execute n; end $$;
 
 create function public.staff_employee() returns text language sql stable security definer set search_path to '' as $$
-  select s.employee_id from public.staff_sessions s where s.session_id = public.auth_session_id() and s.user_id = auth.uid() $$;
+  select s.employee_id from public.staff_sessions s where s.session_id = public.auth_session_id() and s.ended_at is null and s.user_id = auth.uid() $$;
 revoke all on function public.staff_employee() from public, anon; grant execute on function public.staff_employee() to authenticated;
 
 create function public.staff_list() returns jsonb language sql stable security definer set search_path to '' as $$   -- names only: no PIN, no pay
@@ -54,11 +59,11 @@ declare s uuid := public.current_shop_id(); sid uuid := public.auth_session_id()
   if n > 1 then return jsonb_build_object('ok', false, 'error', 'Two people share that PIN. Choose your name first.'); end if;
   if n = 0 then return public.staff_pin_bad(s, w); end if;
   select * into e from public.shop_records where shop_id = s and kind = 'employees' and id <> 'managerPin' and archived_at is null and coalesce(data->>'active','true') <> 'false' and data->>'pin' = p_pin and (p_employee is null or id = p_employee);
-  delete from public.staff_pin_tries where shop_id = s and who = w; t := coalesce(nullif(e.data->>'role',''), 'Technician');
+  update public.staff_pin_tries set fails = 0, locked_until = null where shop_id = s and who = w; t := coalesce(nullif(e.data->>'role',''), 'Technician');
   r := case t when 'Shop Owner' then 'shop_owner' when 'General Manager' then 'manager' when 'Service Advisor' then 'service_advisor' when 'Fleet Manager' then 'service_advisor' when 'Shop Foreman' then 'service_advisor' when 'Cashier' then 'cashier' when 'Accountant' then 'accountant' else 'technician' end;
   if acct = 'manager' and r = 'shop_owner' then r := 'manager'; elsif acct not in ('shop_owner','platform_owner','manager') then r := acct; end if;
   insert into public.staff_sessions (session_id, user_id, shop_id, employee_id, employee_name, title, role) values (sid, auth.uid(), s, e.id, left(coalesce(e.data->>'name','Staff'),80), left(t,40), r::public.shop_role)
-    on conflict (session_id) do update set user_id = excluded.user_id, shop_id = excluded.shop_id, employee_id = excluded.employee_id, employee_name = excluded.employee_name, title = excluded.title, role = excluded.role, started_at = now();
+    on conflict (session_id) do update set user_id = excluded.user_id, shop_id = excluded.shop_id, employee_id = excluded.employee_id, employee_name = excluded.employee_name, title = excluded.title, role = excluded.role, started_at = now(), ended_at = null;
   return jsonb_build_object('ok', true, 'id', e.id, 'name', e.data->>'name', 'title', t, 'role', r, 'initials', e.data->>'initials'); end $$;
 revoke all on function public.staff_start(text, text) from public, anon; grant execute on function public.staff_start(text, text) to authenticated;
 
@@ -69,7 +74,7 @@ declare s uuid := public.current_shop_id(); w text := 'owner'; k text; begin
   if k is null or k = '0000' then return jsonb_build_object('ok', false, 'error', 'No owner PIN is set. Sign out, then sign in with the owner email and password.'); end if;
   if public.staff_pin_wait(s, w) > 0 then return jsonb_build_object('ok', false, 'error', 'Too many wrong tries. Try again in ' || public.staff_pin_wait(s, w) || ' seconds.'); end if;
   if k is distinct from p_pin then return public.staff_pin_bad(s, w); end if;
-  delete from public.staff_pin_tries where shop_id = s and who = w; delete from public.staff_sessions where session_id = public.auth_session_id(); return jsonb_build_object('ok', true); end $$;
+  update public.staff_pin_tries set fails = 0, locked_until = null where shop_id = s and who = w; update public.staff_sessions set ended_at = now() where session_id = public.auth_session_id(); return jsonb_build_object('ok', true); end $$;
 revoke all on function public.staff_end(text) from public, anon; grant execute on function public.staff_end(text) to authenticated;
 
 -- ---- 2. permissions ------------------------------------------------------------------------------------------------------
@@ -93,7 +98,7 @@ revoke all on public.price_changes from public, anon, authenticated; grant selec
 create policy own_shop_read on public.price_changes for select to authenticated using (shop_id = (select public.current_shop_id()) and (select public.shop_can('default_price')));
 create function public.price_log(p_shop uuid, p_scope text, p_target text, p_label text, p_field text, p_old text, p_new text, p_reason text default null) returns void language sql security definer set search_path to '' as $$
   insert into public.price_changes (shop_id, user_id, employee, role, scope, target, label, field, old_value, new_value, reason)
-  select p_shop, auth.uid(), coalesce((select employee_name from public.staff_sessions where session_id = public.auth_session_id() and user_id = auth.uid()), (select nullif(btrim(display_name),'') from public.profiles where id = auth.uid()), 'Account owner'), public.current_shop_role()::text, p_scope, left(p_target,80), left(coalesce(p_label,''),160), p_field, left(p_old,80), left(p_new,80), nullif(left(btrim(p_reason),200),'') $$;
+  select p_shop, auth.uid(), coalesce((select employee_name from public.staff_sessions where session_id = public.auth_session_id() and ended_at is null and user_id = auth.uid()), (select nullif(btrim(display_name),'') from public.profiles where id = auth.uid()), 'Account owner'), public.current_shop_role()::text, p_scope, left(p_target,80), left(coalesce(p_label,''),160), p_field, left(p_old,80), left(p_new,80), nullif(left(btrim(p_reason),200),'') $$;
 revoke all on function public.price_log(uuid, text, text, text, text, text, text, text) from public, anon, authenticated;
 
 -- Saved price list, labor rates and permissions: every changed number is recorded, and package changes need the package permission.
@@ -154,7 +159,21 @@ create trigger price_retail_check before insert on public.retail_refunds for eac
 alter table public.job_line_items add column if not exists detail jsonb, add column if not exists position int;
 alter table public.invoice_line_items add column if not exists detail jsonb, add column if not exists position int;
 alter table public.jobs add column if not exists items_rev int not null default 0;
-create table public.job_line_costs (line_id uuid primary key references public.job_line_items(id) on delete cascade, shop_id uuid not null, cost numeric(12,2) not null check (cost >= 0));
+create table public.job_line_costs (line_id uuid primary key references public.job_line_items(id) on delete cascade, shop_id uuid not null, cost numeric(12,2) check (cost >= 0));
+-- Every changed or removed line is copied here first, whichever code changed it, so an edit never destroys the earlier version.
+create table public.line_history (id bigint generated always as identity primary key, at timestamptz not null default now(), shop_id uuid not null references public.shops(id) on delete cascade, by_user uuid, source text not null, parent_id uuid not null, line_id uuid not null, action text not null, was jsonb not null);
+create index line_history_shop on public.line_history (shop_id, parent_id, at); alter table public.line_history enable row level security;
+revoke all on public.line_history from public, anon, authenticated; grant select on public.line_history to authenticated;
+create policy own_shop_read on public.line_history for select to authenticated using (shop_id = (select public.current_shop_id()) and (select public.shop_can('default_price')) and (select public.shop_can('view_cost')));
+create function public.line_keep_history() returns trigger language plpgsql security definer set search_path to '' as $$ declare s uuid; w jsonb := to_jsonb(old); p uuid; begin
+  if tg_op = 'UPDATE' and to_jsonb(new) = w then return new; end if;
+  if tg_table_name = 'job_line_items' then p := (w->>'job_id')::uuid; select shop_id into s from public.jobs where id = p; w := w || jsonb_build_object('cost', (select cost from public.job_line_costs where line_id = old.id));
+  else p := (w->>'invoice_id')::uuid; select shop_id into s from public.invoices where id = p; end if;
+  if s is not null then insert into public.line_history (shop_id, by_user, source, parent_id, line_id, action, was) values (s, auth.uid(), case tg_table_name when 'job_line_items' then 'job' else 'invoice' end, p, old.id, case tg_op when 'DELETE' then 'removed' else 'changed' end, w); end if;
+  return case tg_op when 'DELETE' then old else new end; end $$;
+revoke all on function public.line_keep_history() from public, anon, authenticated;
+create trigger line_keep_history before update or delete on public.job_line_items for each row execute function public.line_keep_history();
+create trigger line_keep_history before update or delete on public.invoice_line_items for each row execute function public.line_keep_history();
 create table public.invoice_costs (invoice_id uuid primary key references public.invoices(id) on delete cascade, shop_id uuid not null, lines jsonb not null, total numeric(12,2) not null, unknown int not null default 0, at timestamptz not null default now());
 alter table public.job_line_costs enable row level security; alter table public.invoice_costs enable row level security;
 revoke all on public.job_line_costs, public.invoice_costs from public, anon, authenticated; grant select on public.job_line_costs, public.invoice_costs to authenticated;
@@ -193,7 +212,7 @@ declare x jsonb; o jsonb; c jsonb; d jsonb; r jsonb := '[]'; lbl text; kd text; 
 revoke all on function public.price_lines(uuid, text, text, jsonb, jsonb) from public, anon, authenticated;
 
 create function public.job_items_save(p_job uuid, p_items jsonb, p_rev int default null) returns jsonb language plpgsql security definer set search_path to '' as $$
-declare s uuid := public.current_shop_id(); j public.jobs; o jsonb; n jsonb; x jsonb; i int := 0; l uuid; begin
+declare s uuid := public.current_shop_id(); j public.jobs; o jsonb; n jsonb; x jsonb; i int := 0; l uuid; ids uuid[]; begin
   if auth.uid() is null or s is null or public.current_shop_role()::text in ('accountant','customer') then raise exception 'Not permitted' using errcode = '42501'; end if;
   if not public.shop_can_write() then raise exception 'This account is read-only until a plan is active.' using errcode = '42501'; end if;
   select * into j from public.jobs where id = p_job and shop_id = s for update; if not found then raise exception 'Job not found' using errcode = 'P0002'; end if;
@@ -203,14 +222,17 @@ declare s uuid := public.current_shop_id(); j public.jobs; o jsonb; n jsonb; x j
       then raise exception 'This job is paid, so its prices are locked. Use a refund for corrections.' using errcode = '23514'; end if; return jsonb_build_object('rev', j.items_rev, 'items', o); end if;
   if p_rev is not null and p_rev <> j.items_rev then raise exception 'Someone else changed this job first.' using errcode = '40001'; end if;
   n := public.price_lines(s, 'job', coalesce(j.job_number, p_job::text), p_items, o);
-  delete from public.job_line_items where job_id = p_job;
-  for x in select jsonb_array_elements(n) loop i := i + 1; insert into public.job_line_items (job_id, label, kind, price, detail, position) values (p_job, x->>'label', x->>'kind', (x->>'price')::numeric, x->'detail', i) returning id into l;
-    if x->>'cost' is not null then insert into public.job_line_costs values (l, s, (x->>'cost')::numeric); end if; end loop;
+  select coalesce(array_agg(id order by position nulls last, id),'{}') into ids from public.job_line_items where job_id = p_job;
+  for x in select jsonb_array_elements(n) loop i := i + 1; l := ids[i];   -- lines are changed in place
+    if l is null then insert into public.job_line_items (job_id, label, kind, price, detail, position) values (p_job, x->>'label', x->>'kind', (x->>'price')::numeric, x->'detail', i) returning id into l;
+    else update public.job_line_items set label = x->>'label', kind = x->>'kind', price = (x->>'price')::numeric, detail = x->'detail', position = i where id = l; end if;
+    insert into public.job_line_costs (line_id, shop_id, cost) values (l, s, (x->>'cost')::numeric) on conflict (line_id) do update set cost = excluded.cost; end loop;
+  delete from public.job_line_items where job_id = p_job and id = any (ids[i+1:]);   -- only lines the employee took off the job; line_history keeps them
   if n is distinct from o then update public.jobs set items_rev = items_rev + 1 where id = p_job returning * into j; end if;
   return jsonb_build_object('rev', j.items_rev, 'items', n); end $$;
 revoke all on function public.job_items_save(uuid, jsonb, int) from public, anon; grant execute on function public.job_items_save(uuid, jsonb, int) to authenticated;
 create function public.job_costs() returns jsonb language sql stable security definer set search_path to '' as $$
-  select case when public.shop_can('view_cost') then (select coalesce(jsonb_object_agg(line_id, cost),'{}') from public.job_line_costs where shop_id = public.current_shop_id()) else '{}'::jsonb end $$;
+  select case when public.shop_can('view_cost') then (select coalesce(jsonb_object_agg(line_id, cost),'{}') from public.job_line_costs where shop_id = public.current_shop_id() and cost is not null) else '{}'::jsonb end $$;
 revoke all on function public.job_costs() from public, anon; grant execute on function public.job_costs() to authenticated;
 
 -- An unpaid invoice can follow a changed job. Paid, refunded, void or part-paid invoices never change.
@@ -220,13 +242,20 @@ declare v public.invoices; begin select * into v from public.invoices where id =
   if exists (select 1 from public.payments where invoice_id = p_invoice and not refunded) then raise exception 'This invoice already has a payment, so its prices are locked.' using errcode = '23514'; end if;
   if coalesce(v.coupon_discount,0) > 0 then raise exception 'Remove the coupon before changing prices, then add it again.' using errcode = '23514'; end if; return v; end $$;
 revoke all on function public.invoice_open(uuid, uuid) from public, anon, authenticated;
+create function public.invoice_lines_put(p_invoice uuid, p_lines jsonb) returns void language plpgsql security definer set search_path to '' as $$   -- same in-place save for an unpaid invoice
+declare x jsonb; i int := 0; ids uuid[]; begin
+  select coalesce(array_agg(id order by position nulls last, id),'{}') into ids from public.invoice_line_items where invoice_id = p_invoice;
+  for x in select jsonb_array_elements(p_lines) loop i := i + 1;
+    if ids[i] is null then insert into public.invoice_line_items (invoice_id, label, kind, price, detail, position) values (p_invoice, x->>'label', x->>'kind', (x->>'price')::numeric, nullif(x->'detail','null'), i);
+    else update public.invoice_line_items set label = x->>'label', kind = x->>'kind', price = (x->>'price')::numeric, detail = nullif(x->'detail','null'), position = i where id = ids[i]; end if; end loop;
+  delete from public.invoice_line_items where invoice_id = p_invoice and id = any (ids[i+1:]); end $$;
+revoke all on function public.invoice_lines_put(uuid, jsonb) from public, anon, authenticated;
 create function public.invoice_take_job(p_invoice uuid, p_job uuid, p_rate numeric, p_exempt boolean, p_new boolean) returns void language plpgsql security definer set search_path to '' as $$
 declare s uuid := public.current_shop_id(); v public.invoices; was numeric; begin
   if auth.uid() is null or s is null or coalesce(public.current_shop_role()::text,'') not in ('shop_owner','manager','service_advisor','cashier') or not public.shop_can_write() then raise exception 'Checkout requires permission to take payments.' using errcode = '42501'; end if;
   v := public.invoice_open(p_invoice, s); if v.job_id is distinct from p_job then raise exception 'Invoice and job do not match.' using errcode = '22023'; end if;
   select sum(price) into was from public.invoice_line_items where invoice_id = p_invoice;
-  delete from public.invoice_line_items where invoice_id = p_invoice;
-  insert into public.invoice_line_items (invoice_id, label, kind, price, detail, position) select p_invoice, label, kind, price, detail, position from public.job_line_items where job_id = p_job;
+  perform public.invoice_lines_put(p_invoice, (select coalesce(jsonb_agg(jsonb_build_object('label', label, 'kind', kind, 'price', price, 'detail', detail) order by position nulls last, id),'[]') from public.job_line_items where job_id = p_job));
   update public.invoices set tax_rate_pct = p_rate, tax_exempt = p_exempt where id = p_invoice;
   insert into public.invoice_costs (invoice_id, shop_id, lines, total, unknown) select p_invoice, s, coalesce(jsonb_agg(jsonb_build_object('label', k.label, 'cost', c.cost)) filter (where k.kind <> 'labor'),'[]'), coalesce(sum(c.cost),0), count(*) filter (where k.kind <> 'labor' and c.cost is null) from public.job_line_items k left join public.job_line_costs c on c.line_id = k.id where k.job_id = p_job
     on conflict (invoice_id) do update set lines = excluded.lines, total = excluded.total, unknown = excluded.unknown, at = now();
@@ -234,14 +263,13 @@ declare s uuid := public.current_shop_id(); v public.invoices; was numeric; begi
 revoke all on function public.invoice_take_job(uuid, uuid, numeric, boolean, boolean) from public, anon; grant execute on function public.invoice_take_job(uuid, uuid, numeric, boolean, boolean) to authenticated;
 
 create function public.invoice_items_save(p_invoice uuid, p_items jsonb) returns void language plpgsql security definer set search_path to '' as $$
-declare s uuid := public.current_shop_id(); v public.invoices; o jsonb; n jsonb; x jsonb; i int := 0; begin
+declare s uuid := public.current_shop_id(); v public.invoices; o jsonb; n jsonb; begin
   if auth.uid() is null or s is null or coalesce(public.current_shop_role()::text,'') not in ('shop_owner','manager','service_advisor','cashier') or not public.shop_can_write() then raise exception 'Not permitted' using errcode = '42501'; end if;
   v := public.invoice_open(p_invoice, s);
   if v.job_id is not null then perform public.job_items_save(v.job_id, p_items); perform public.invoice_take_job(p_invoice, v.job_id, v.tax_rate_pct, v.tax_exempt, false); return; end if;
   if jsonb_array_length(p_items) < 1 then raise exception 'An invoice needs at least one line.' using errcode = '22023'; end if;
   select coalesce(jsonb_agg(jsonb_build_object('label', k.label, 'kind', k.kind, 'price', k.price, 'detail', coalesce(k.detail,'{}'), 'cost', (select (c->>'cost')::numeric from public.invoice_costs ic, jsonb_array_elements(ic.lines) c where ic.invoice_id = p_invoice and c->>'label' = k.label limit 1)) order by k.position nulls last, k.id),'[]') into o from public.invoice_line_items k where k.invoice_id = p_invoice;
-  n := public.price_lines(s, 'invoice', v.invoice_number, p_items, o); delete from public.invoice_line_items where invoice_id = p_invoice;
-  for x in select jsonb_array_elements(n) loop i := i + 1; insert into public.invoice_line_items (invoice_id, label, kind, price, detail, position) values (p_invoice, x->>'label', x->>'kind', (x->>'price')::numeric, x->'detail', i); end loop;
+  n := public.price_lines(s, 'invoice', v.invoice_number, p_items, o); perform public.invoice_lines_put(p_invoice, n);
   insert into public.invoice_costs (invoice_id, shop_id, lines, total, unknown) select p_invoice, s, coalesce(jsonb_agg(jsonb_build_object('label', y->>'label', 'cost', y->'cost')) filter (where y->>'kind' <> 'labor'),'[]'), coalesce(sum((y->>'cost')::numeric),0), count(*) filter (where y->>'kind' <> 'labor' and y->>'cost' is null) from jsonb_array_elements(n) y
     on conflict (invoice_id) do update set lines = excluded.lines, total = excluded.total, unknown = excluded.unknown, at = now(); end $$;
 revoke all on function public.invoice_items_save(uuid, jsonb) from public, anon; grant execute on function public.invoice_items_save(uuid, jsonb) to authenticated;

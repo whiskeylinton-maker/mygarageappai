@@ -9,7 +9,7 @@ create or replace function fails(q text, pat text) returns boolean language plpg
 create or replace function u(n text) returns uuid language sql immutable as $$ select ('00000000-0000-4000-8000-0000000000'||n)::uuid $$;
 create or replace function login(n text, ses text) returns void language sql as $$ select set_config('request.jwt.claims', json_build_object('sub',u(n),'session_id',u(ses),'role','authenticated')::text, false) $$;
 insert into auth.users(id,email) select u(x), x||'@t.test' from unnest(array['a1','a2','a3','a4','a5','b1']) x;
-insert into shops(id,name,tax_rate_pct) values(u('01'),'A',8.25),(u('02'),'B',8.25);
+insert into shops(id,name,tax_rate_pct,subscription_plan,subscription_status) values(u('01'),'A',8.25,'business','active'),(u('02'),'B',8.25,'business','active');
 insert into employees(user_id,shop_id,role,active) values(u('a1'),u('01'),'shop_owner',true),(u('a2'),u('01'),'technician',true),(u('a3'),u('01'),'cashier',true),(u('a4'),u('01'),'accountant',true),(u('a5'),u('01'),'manager',true),(u('b1'),u('02'),'shop_owner',true);
 insert into customers(id,shop_id,name) values(u('c1'),u('01'),'Ann'),(u('c2'),u('02'),'Bob'); insert into vehicles(id,shop_id,owner_id,year,make,model) values(u('d1'),u('01'),u('c1'),2015,'Chevrolet','Tahoe'),(u('d2'),u('02'),u('c2'),2015,'Ford','F-150');
 insert into jobs(id,shop_id,customer_id,vehicle_id,status,job_number) values(u('e1'),u('01'),u('c1'),u('d1'),'In Progress','J1'),(u('e2'),u('02'),u('c2'),u('d2'),'In Progress','J2');
@@ -64,7 +64,7 @@ select t(current_shop_role()='technician','PIN sign-in: the SERVER now sees a te
 select t((select count(*) from shop_records where kind='employees')=0 and jsonb_array_length(staff_list())=2 and not staff_list()::text ~ 'pin','PIN session cannot read PINs or pay; names still available');
 select t(fails($$select shop_records_save('[{"kind":"settings","id":"permissions","rev":1,"data":{"v":{}}}]')$$,'owner or a manager'),'PIN session cannot change permissions');
 update shops set tax_rate_pct=0;
-select t((select tax_rate_pct from shops limit 1)=8.25,'PIN session cannot change shop settings');
+select t((select tax_rate_pct from shops where id=u('01'))=8.25,'PIN session cannot change shop settings');
 select t(shop_records_save('[{"kind":"timeclock","id":"T1","data":{"empId":7,"in":"8"}}]')->0->>'rev'='1','PIN employee can clock in');
 select t(fails($$select shop_records_save('[{"kind":"timeclock","id":"T2","data":{"empId":8,"in":"8"}}]')$$,'owner or a manager'),'...but not for someone else');
 select t(shop_records_save('[{"kind":"timeclock","id":"T1","rev":1,"data":{"empId":7,"in":"8","out":"5"}}]')->0->>'rev'='2','...and clock out');
@@ -88,10 +88,14 @@ select t((select count(distinct i) from ids)=1 and (select sum(price) from invoi
 select t(fails($$select invoice_items_save((select i from ids limit 1),'[{"label":"Oil change","kind":"service","price":40,"detail":{"qty":1,"unit":30}}]')$$,'does not add up'),'Invoice edit checks the math');
 select invoice_items_save((select i from ids limit 1),'[{"label":"Oil change","kind":"service","price":45,"detail":{"qty":1,"unit":50,"discount":5}}]') is null;
 select t((select price from job_line_items where job_id=u('e1'))=45 and (select price from invoice_line_items)=45,'Editing the unpaid invoice updates its job too');
-reset role; update invoices set status='Paid'; set role authenticated;
+reset role; update invoices set status='Paid' where shop_id=u('01'); set role authenticated;
 select t(fails($$select invoice_items_save((select i from ids limit 1),'[{"label":"Oil change","kind":"service","price":1}]')$$,'is paid'),'Paid invoice cannot be edited');
 select t(fails($$delete from invoice_line_items$$,'is paid'),'...not even directly');
 select t(fails($$select job_items_save(u('e1'),'[{"label":"Oil change","kind":"service","price":1}]')$$,'prices are locked'),'Paid job is locked');
 select t(job_items_save(u('e1'),'[{"label":"Oil change","kind":"service","price":45}]') is not null,'Paid job can still be saved unchanged');
 select login('b1','61'); select t((select count(*) from price_changes)=0 and (select count(*) from job_line_costs)=0 and jsonb_array_length(staff_list())=0,'Another shop sees none of it');
-reset role; select (case when ok then 'PASS ' else 'FAIL ' end)||name from t_res order by n; select count(*) filter (where ok)||' pass, '||count(*) filter (where not ok)||' fail' from t_res;
+select t((select count(*) from line_history)=0,'...or the line history');
+select login('a1','51'); select t((select count(*) from line_history where action='changed' and was->>'price'='79.99')=1,'Earlier version of a changed line is kept');
+select t((select count(*) from line_history where action='removed' and was->>'label'='Pads labor')>=1 and (select count(*) from line_history where action='removed' and (was->>'cost')::numeric=15)=1,'A line taken off a job is kept in history, with its cost');
+reset role; select t((select count(*) from staff_sessions where ended_at is not null)>=1,'Ended PIN sessions are closed, not deleted');
+select (case when ok then 'PASS ' else 'FAIL ' end)||name from t_res order by n; select count(*) filter (where ok)||' pass, '||count(*) filter (where not ok)||' fail' from t_res;

@@ -1,7 +1,9 @@
 // Saved records, end to end against drivemetrik-test. Start server.mjs first. PW = password of the five rec-*@example.com test logins (see RUNBOOK).
 const { chromium, devices } = require('playwright'); const U = process.env.BASE || 'http://localhost:4610', PW = process.env.PW, OUT = process.env.OUT || '.'; let P = 0, F = 0;
 const ok = (n, c, x) => { c ? P++ : F++; console.log((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : '  -> ' + (JSON.stringify(x) || '').slice(0, 700))); }, W = (ms) => new Promise((r) => setTimeout(r, ms));
-const api = async (tok, m, q, b) => { const r = await fetch(U + '/api/customers?resource=records' + q, { method: m, headers: { 'content-type': 'application/json', ...(tok ? { authorization: 'Bearer ' + tok } : {}) }, body: b && JSON.stringify(b) }); return { s: r.status, b: await r.json().catch(() => ({})) }; };
+const one = async (tok, m, q, b) => { const r = await fetch(U + '/api/customers?resource=records' + q, { method: m, headers: { 'content-type': 'application/json', ...(tok ? { authorization: 'Bearer ' + tok } : {}) }, body: b && JSON.stringify(b) }); return { s: r.status, b: await r.json().catch(() => ({})) }; };
+// The server sends 200 records a page; a full read follows every page, as the site does.
+const api = async (tok, m, q, b) => { const r = await one(tok, m, q, b); let n = r.b.next; while (m === 'GET' && r.s === 200 && n) { const x = await one(tok, m, q + '&offset=' + n); r.b.rows.push(...x.b.rows); n = x.b.next; } return r; };
 (async () => {
   const tok = {}; for (const e of ['owner', 'cash', 'acct', 'tech', 'ownerb']) { const r = await fetch(U + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: `rec-${e}@example.com`, password: PW }) }); tok[e] = (await r.json()).session; }
   const T = (e) => tok[e].access_token, one = (kind, id, data, rev = 0, o = {}) => ({ rows: [{ kind, id, data, rev, ...o }] }); let r; const I1 = 'api1-' + Date.now(), I9 = 'api9-' + Date.now();
